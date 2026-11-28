@@ -51,3 +51,84 @@ async fn to_own_api(
     }
     next.run(req).await
 }
+
+/// The paths [`notifications_app`] serves, as written (matched in any case).
+const NOTIFICATION_PATHS: &[&str] = &[
+    "/api/v1/webhooks/media",
+    "/Library/Media/Updated",
+    "/Library/Movies/Added",
+    "/Library/Movies/Updated",
+    "/Library/Series/Added",
+    "/Library/Series/Updated",
+];
+
+/// The notifications port (`[notifications] listen`): only the routes
+/// programs use to say files changed, each signed in by an API key. No
+/// proxy's word is taken here and no other route answers, so programs in
+/// the same network can be let reach this port and never the user port,
+/// where a trusted proxy's headers name the user (owner, 2026-11-28).
+pub fn notifications_app<D: Data>(
+    jellyfin: rustyfin_jellyfin::router::AppState<D>,
+    api: rustyfin_api::state::ApiState<D>,
+) -> Router {
+    use axum::routing::post;
+    use rustyfin_jellyfin::routes::webhooks as library;
+    let jellyfin_routes = Router::new()
+        .route(
+            "/Library/Media/Updated",
+            post(library::post_updated_media::<D>),
+        )
+        .route(
+            "/Library/Movies/Added",
+            post(library::post_updated_movies::<D>),
+        )
+        .route(
+            "/Library/Movies/Updated",
+            post(library::post_updated_movies::<D>),
+        )
+        .route(
+            "/Library/Series/Added",
+            post(library::post_updated_series::<D>),
+        )
+        .route(
+            "/Library/Series/Updated",
+            post(library::post_updated_series::<D>),
+        )
+        .with_state(jellyfin)
+        .layer(axum::middleware::from_fn(
+            rustyfin_jellyfin::query_case::normalize_query_keys,
+        ));
+    let own = Router::new()
+        .route(
+            "/api/v1/webhooks/media",
+            post(rustyfin_api::routes::webhooks::media::<D>),
+        )
+        .with_state(api);
+    let routes = observe(jellyfin_routes.merge(own));
+    Router::new().fallback_service(
+        tower::ServiceBuilder::new()
+            .layer(axum::middleware::from_fn(notification_path_case))
+            .service(routes),
+    )
+}
+
+/// A notification path in any case becomes the one the router knows.
+async fn notification_path_case(
+    mut req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let path = req.uri().path();
+    if let Some(known) = NOTIFICATION_PATHS
+        .iter()
+        .find(|p| p.eq_ignore_ascii_case(path) && **p != path)
+    {
+        let with_query = match req.uri().query() {
+            Some(q) => format!("{known}?{q}"),
+            None => (*known).to_string(),
+        };
+        if let Ok(uri) = with_query.parse() {
+            *req.uri_mut() = uri;
+        }
+    }
+    next.run(req).await
+}

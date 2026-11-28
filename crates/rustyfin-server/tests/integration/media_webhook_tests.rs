@@ -325,3 +325,40 @@ async fn what_is_named_during_a_scan_is_scanned_after_it() {
     wait_for(&app, "Movie", 2).await;
     app.cleanup().await;
 }
+
+/// The notifications port serves the "files changed" routes, in any case,
+/// and nothing else: programs let reach it never reach the user routes,
+/// where a trusted proxy's headers name the user (owner, 2026-11-28).
+#[tokio::test]
+async fn the_notifications_port_serves_only_notifications() {
+    let tree = Tree::new();
+    let app = app_for(&tree).await;
+    let send = |method: &str, path: &str, body: &str| {
+        let req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("Content-Type", "application/json")
+            .header("X-Api-Key", KEY)
+            .header("Remote-User", "admin")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        app.notifications.clone().oneshot(req)
+    };
+    let test = json!({"eventType": "Test"}).to_string();
+    let res = send("POST", "/API/V1/Webhooks/Media", &test).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let res = send("POST", "/library/media/updated", r#"{"Updates":[]}"#)
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    for (method, path) in [
+        ("GET", "/Users/Me"),
+        ("GET", "/System/Info"),
+        ("GET", "/api/v1/links"),
+        ("POST", "/Auth/Keys"),
+    ] {
+        let res = send(method, path, "{}").await.unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "{method} {path}");
+    }
+    app.cleanup().await;
+}

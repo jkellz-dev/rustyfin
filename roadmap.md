@@ -1688,6 +1688,8 @@ Owner: "My goal with configuration is to have it completely config file driven."
       upgraded, renamed and deleted files rescan the title's folder, a deleted title is removed, and a test ping
       answers OK; one URL for films, shows and music (owner, 2026-11-27). Docs name no such program. Their paths are
       translated by `[[path_map]]`; notifications during a scan wait for it instead of being dropped
+- [x] A notifications port (`[notifications] listen`) serving only those routes, so the programs that send them can be
+      let reach it and never the user port, where a trusted proxy's headers name the user (owner, 2026-11-28)
 - [x] Rustyfin's own routes are all in `rustyfin-api`: the linked-copy relay moved there; `/metrics` stays at the root
 - [x] Title logos: `rustyfin artwork` fetches TMDB's English, else wordless, logo as `clearlogo.png`; art named
       after the video (`<name>-clearlogo.png`) is read; a resized logo keeps its transparency; seasons and episodes

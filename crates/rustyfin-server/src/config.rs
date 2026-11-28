@@ -27,6 +27,9 @@ pub struct Config {
     /// updated at start, and changed only here once any is set.
     #[serde(default, rename = "library")]
     pub libraries: Vec<rustyfin_services::libraries::ConfiguredLibrary>,
+    /// The port programs send their notifications to (`[notifications]`).
+    #[serde(default)]
+    pub notifications: NotificationsConfig,
     /// API keys for programs (`[[api_key]]`; docs/configuration.md). Once
     /// any is set only these work, and the admin makes none.
     #[serde(default, rename = "api_key")]
@@ -40,6 +43,17 @@ pub struct Config {
     pub links: Vec<LinkConfig>,
     #[serde(default)]
     pub playback: PlaybackConfig,
+}
+
+/// `[notifications]`: a second listener serving only the "files changed"
+/// routes (the media webhook and Jellyfin's library notifications), for
+/// programs that must not reach the user port.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NotificationsConfig {
+    /// Address, e.g. `0.0.0.0:8097`. Unset: no such listener (the routes
+    /// still answer on the main port).
+    #[serde(default)]
+    pub listen: Option<String>,
 }
 
 /// One `[[api_key]]`: a key for a program, read from a file (a mounted

@@ -37,6 +37,8 @@ pub struct TestApp {
     /// Libraries being scanned (shared with the scheduler and webhooks).
     pub scan_in_flight: Arc<RwLock<HashSet<uuid::Uuid>>>,
     pub scan_board: rustyfin_services::library::progress::ScanBoard,
+    /// The notifications port's routes (`[notifications] listen`).
+    pub notifications: Router,
     /// Linked servers (roadmap 16b), empty until a test registers one.
     pub links: Arc<rustyfin_services::link::Links>,
     /// Search; with Meilisearch in [`TestApp::with_meilisearch`].
@@ -286,10 +288,12 @@ impl TestApp {
                 image_cache_dir: state.image_cache_dir.clone(),
                 people_cache_dir: state.people_cache_dir.clone(),
             });
+        let notifications = rustyfin_server::notifications_app(state.clone(), api_state.clone());
         let router = rustyfin_server::app(state, api_state);
 
         Self {
             router,
+            notifications,
             metrics_router,
             pool,
             data,

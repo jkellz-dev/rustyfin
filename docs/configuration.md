@@ -268,6 +268,21 @@ Once any `[[api_key]]` is set, only these keys work: keys made earlier with `POS
 deleting keys there answers 409. A key whose file cannot be read is left out and logged at start. Without any
 `[[api_key]]`, keys are made with `POST /Auth/Keys` instead ([Authentication](authentication.md#server-api-keys)).
 
+### `[notifications]` (optional)
+
+A second port that serves only the routes programs use to say files changed: the
+[media webhook](rustyfin-api.md#media-webhook) and Jellyfin's `/Library/Media/Updated`, `/Library/Movies/...` and
+`/Library/Series/...`, each signed in by an [`[[api_key]]`](#api_key-optional-repeatable). Nothing else answers there
+and no proxy's headers are read, so a firewall can let those programs reach this port and never the main one, where a
+trusted proxy's headers name the user.
+
+```toml
+[notifications]
+listen = "0.0.0.0:8097"
+```
+
+Unset (the default), there is no such port; the routes still answer on the main port.
+
 ### `[[path_map]]` (optional, repeatable)
 
 A program that reports changed files may see your media under other folders than Rustyfin does (its `/media/movies` is

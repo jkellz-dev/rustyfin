@@ -490,6 +490,22 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
+    // The notifications port: only the routes programs use to say files
+    // changed, so they can be let reach it and never the user port.
+    if let Some(listen) = config.notifications.listen.as_deref() {
+        let addr: SocketAddr = listen
+            .parse()
+            .map_err(|e| anyhow::anyhow!("[notifications] listen = {listen:?}: {e}"))?;
+        let listener = TcpListener::bind(addr).await?;
+        tracing::info!("Notifications on http://{addr}");
+        let notifications = rustyfin_server::notifications_app(state.clone(), api_state.clone());
+        tokio::spawn(async move {
+            if let Err(e) = axum::serve(listener, notifications).await {
+                tracing::error!("notifications listener stopped: {e}");
+            }
+        });
+    }
+
     // Build router with all API routes
     rustyfin_jellyfin::link_notices::spawn(state.clone());
     // Genre lists, built before anyone opens one and kept fresh.
