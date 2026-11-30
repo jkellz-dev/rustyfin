@@ -89,6 +89,10 @@ pub enum Notified {
     Rescanning,
 }
 
+/// How long a delete's title folders are watched for going away before
+/// they are looked at again anyway (see `recheck_after_delete`).
+const DELETE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Scan starting over the data layer.
 pub struct Scans<'a, D> {
     pub(crate) data: &'a D,
@@ -201,7 +205,38 @@ impl<D: Data> Scans<'_, D> {
             return Ok(Notified::Ignored);
         }
         self.paths_changed(folders).await?;
+        if event.to_ascii_lowercase().ends_with("delete") {
+            self.recheck_after_delete(folders.to_vec());
+        }
         Ok(Notified::Rescanning)
+    }
+
+    /// A manager sends its "deleted" while it is still removing the files
+    /// (it deletes and notifies side by side), so the rescan the event
+    /// starts can still find them all and remove nothing. Once the folders
+    /// are gone, or after [`DELETE_WAIT`] (files deleted but the folder
+    /// kept, or the title removed and its files kept), they are looked at
+    /// again: what is gone then goes.
+    fn recheck_after_delete(&self, folders: Vec<String>) {
+        let data = self.data.clone();
+        let runtime = self.runtime.clone();
+        tokio::spawn(async move {
+            let here: Vec<String> = folders.iter().map(|f| runtime.path_map.apply(f)).collect();
+            let mut waited = std::time::Duration::ZERO;
+            let mut step = std::time::Duration::from_millis(500);
+            while waited < DELETE_WAIT && here.iter().any(|f| std::path::Path::new(f).exists()) {
+                tokio::time::sleep(step).await;
+                waited += step;
+                step = (step * 2).min(std::time::Duration::from_secs(10));
+            }
+            let scans = Scans {
+                data: &data,
+                runtime: &runtime,
+            };
+            if let Err(e) = scans.paths_changed(&folders).await {
+                tracing::warn!("Rechecking {} after a delete: {e}", folders.join(", "));
+            }
+        });
     }
 
     /// Jellyfin's older notification for films: the films with this IMDb id

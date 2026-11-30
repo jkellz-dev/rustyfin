@@ -44,6 +44,8 @@ title's files change, so it rescans just that title instead of waiting for the n
     `{"status": "rescanning"}`: the title's folder is rescanned, so new files show up and deleted ones go. A title whose
     folder is gone is removed with its watched history; nothing is removed while the library's own folder is missing
     or empty (a share that is not mounted).
+  - A delete event (its `eventType` ends in `Delete`) can arrive while the program is still removing the files, so its
+    folders are looked at again once they are gone, or after a minute if they stay (files kept, or a folder emptied).
 - **Port**: with [`[notifications] listen`](configuration.md#notifications-optional) set, send it to that port, which
   serves only notifications; the main port answers it too.
 - Notifications that arrive while the library is being scanned wait and are scanned when it finishes; none is dropped.

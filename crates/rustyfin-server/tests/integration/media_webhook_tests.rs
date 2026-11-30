@@ -243,6 +243,41 @@ async fn an_imported_film_shows_up_and_a_deleted_one_goes() {
     app.cleanup().await;
 }
 
+/// A manager sends its "deleted" while it is still removing the files: the
+/// rescan the event starts finds them and removes nothing, so the title is
+/// looked at again once its folder has gone.
+#[tokio::test]
+async fn a_show_deleted_after_its_delete_event_still_goes() {
+    let tree = Tree::new();
+    tree.file("tv/Other (2019)/Season 01/Other S01E01.mkv");
+    tree.file("tv/Show (2020)/Season 01/Show S01E01.mkv");
+    tree.file("tv/Show (2020)/Season 01/Show S01E02.mkv");
+    let app = app_for(&tree).await;
+    libraries::create(&app.pool, "TV Shows", "tvshows", &[tree.path("tv")])
+        .await
+        .unwrap();
+    let show = |event: &str| {
+        json!({
+            "eventType": event,
+            "series": {"title": "Show", "path": "/media/tv/Show (2020)"}
+        })
+    };
+    let (status, _) = hook(&app, &show("Download"), Some(KEY)).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    wait_for(&app, "Episode", 2).await;
+
+    // The event first, the files a moment later.
+    let (status, _) = hook(&app, &show("SeriesDelete"), Some(KEY)).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    assert_eq!(count(&app, "Episode").await, 2, "nothing is gone yet");
+    std::fs::remove_dir_all(tree.0.join("tv/Show (2020)")).unwrap();
+
+    wait_for(&app, "Episode", 0).await;
+    assert_eq!(count(&app, "Series").await, 0);
+    app.cleanup().await;
+}
+
 /// A library folder that is gone (a share not mounted) is not a deleted
 /// title: nothing under it is removed.
 #[tokio::test]
