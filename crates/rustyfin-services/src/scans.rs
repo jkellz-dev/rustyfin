@@ -96,6 +96,12 @@ pub enum Notified {
 /// minute after an import, or at most a minute after a delete.
 const LOOK_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// A folder's entry among those waiting to be looked at again: a delete's
+/// look and an import's are kept apart.
+fn look_key(folder: &str, deleted: bool) -> String {
+    format!("{}:{folder}", if deleted { "delete" } else { "change" })
+}
+
 /// Scan starting over the data layer.
 pub struct Scans<'a, D> {
     pub(crate) data: &'a D,
@@ -228,9 +234,11 @@ impl<D: Data> Scans<'_, D> {
                 .looking_again
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // A delete is not folded into an import's look (that one comes
+            // a minute later, the delete's as soon as the files are gone).
             folders
                 .into_iter()
-                .filter(|f| pending.insert(f.clone()))
+                .filter(|f| pending.insert(look_key(f, deleted)))
                 .collect()
         };
         if folders.is_empty() {
@@ -259,7 +267,7 @@ impl<D: Data> Scans<'_, D> {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 for f in &folders {
-                    pending.remove(f);
+                    pending.remove(&look_key(f, deleted));
                 }
             }
             let scans = Scans {

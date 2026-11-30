@@ -2054,8 +2054,8 @@ const RACY_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// `compute_etag` as of `now`. A file or sidecar changed within
 /// [`RACY_WINDOW`] of `now` gives a `racy:` etag, which no later etag
-/// equals (or starts like), so the next scan reads the item again; older
-/// files keep the etag they always had.
+/// equals (or starts like), so the next scan reads the item again, as
+/// often as it is still racy; older files keep the etag they always had.
 fn compute_etag_at(
     path: &Path,
     sidecars: &[Option<PathBuf>],
@@ -2086,7 +2086,17 @@ fn compute_etag_at(
             etag.push_str(&format!("-{sc_mtime}"));
         }
     }
-    Ok(if racy { format!("racy:{etag}") } else { etag })
+    // The racy etag carries the time it was taken, so it matches no etag
+    // taken later either, racy or not.
+    Ok(if racy {
+        let taken = now
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        format!("racy:{taken}:{etag}")
+    } else {
+        etag
+    })
 }
 
 /// What a track's album NFO says of it, and whether that NFO's content
@@ -2481,6 +2491,15 @@ mod etag_tests {
             compute_etag_at(&video, &[Some(nfo.clone())], now + Duration::from_secs(5)).unwrap();
         assert!(!later.starts_with("racy:"), "{later}");
         assert!(!etag.starts_with(later.as_str()));
+
+        // Read again while still racy: still not equal, so it is read again.
+        let again = compute_etag_at(
+            &video,
+            &[Some(nfo.clone())],
+            now + Duration::from_millis(10),
+        )
+        .unwrap();
+        assert_ne!(etag, again);
         let _ = std::fs::remove_dir_all(video.parent().unwrap());
     }
 }
