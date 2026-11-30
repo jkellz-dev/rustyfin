@@ -397,10 +397,12 @@ async fn main() -> anyhow::Result<()> {
             .filter_map(|k| match k.read() {
                 Ok(key) => {
                     tracing::info!("API key {}: from rustyfin.toml", k.name);
+                    rustyfin_server::metrics::api_key_read(&k.name, true);
                     Some((k.name.clone(), key))
                 }
                 Err(e) => {
                     tracing::error!("{e}");
+                    rustyfin_server::metrics::api_key_read(&k.name, false);
                     None
                 }
             })

@@ -164,3 +164,25 @@ async fn metrics_cover_requests_libraries_scans_and_health() {
     let _ = std::fs::remove_dir_all(&root);
     app.cleanup().await;
 }
+
+/// An `[[api_key]]` whose file could not be read shows as 0, so it can
+/// raise an alert instead of only a log line at start.
+#[tokio::test]
+async fn an_api_key_that_could_not_be_read_shows_as_zero() {
+    let app = common::TestApp::new().await;
+    rustyfin_server::metrics::api_key_read("notifier read", true);
+    rustyfin_server::metrics::api_key_read("notifier missing", false);
+
+    let (_, _, body) = scrape(&app).await;
+    assert_eq!(
+        sample(&body, "rustyfin_api_key_ok", &["name=\"notifier read\""]),
+        Some(1.0),
+        "{body}"
+    );
+    assert_eq!(
+        sample(&body, "rustyfin_api_key_ok", &["name=\"notifier missing\""]),
+        Some(0.0),
+        "{body}"
+    );
+    app.cleanup().await;
+}

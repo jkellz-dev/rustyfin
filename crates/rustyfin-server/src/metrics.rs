@@ -72,6 +72,18 @@ pub fn handle() -> &'static PrometheusHandle {
     })
 }
 
+/// Whether the `[[api_key]]` named `name` was read at start: 1 when it
+/// was, 0 when its file was missing, unreadable or too short. Set once, at
+/// start, as the keys are read; a key that cannot be read otherwise shows
+/// only as one log line and then every call with it refused.
+pub fn api_key_read(name: &str, ok: bool) {
+    metrics::gauge!("rustyfin_api_key_ok", "name" => name.to_string()).set(if ok {
+        1.0
+    } else {
+        0.0
+    });
+}
+
 /// The metrics listener: `GET /metrics`.
 pub fn router<D: Data>(state: MetricsState<D>) -> Router {
     handle();
