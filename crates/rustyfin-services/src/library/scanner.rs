@@ -2053,9 +2053,11 @@ fn compute_etag(path: &Path, sidecars: &[Option<PathBuf>]) -> anyhow::Result<Str
 const RACY_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// `compute_etag` as of `now`. A file or sidecar changed within
-/// [`RACY_WINDOW`] of `now` gives a `racy:` etag, which no later etag
-/// equals (or starts like), so the next scan reads the item again, as
-/// often as it is still racy; older files keep the etag they always had.
+/// [`RACY_WINDOW`] of `now` gives a `racy:` etag. Scans while it is still
+/// that fresh agree with it (an unchanged rescan changes nothing); the
+/// first scan after it settles takes the plain etag, which never equals or
+/// starts like the racy one, so it reads the item once more. Settled files
+/// keep the etag they always had.
 fn compute_etag_at(
     path: &Path,
     sidecars: &[Option<PathBuf>],
@@ -2086,17 +2088,7 @@ fn compute_etag_at(
             etag.push_str(&format!("-{sc_mtime}"));
         }
     }
-    // The racy etag carries the time it was taken, so it matches no etag
-    // taken later either, racy or not.
-    Ok(if racy {
-        let taken = now
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        format!("racy:{taken}:{etag}")
-    } else {
-        etag
-    })
+    Ok(if racy { format!("racy:{etag}") } else { etag })
 }
 
 /// What a track's album NFO says of it, and whether that NFO's content

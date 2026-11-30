@@ -19,6 +19,15 @@ impl Drop for Tree {
     }
 }
 
+fn set_mtime(path: &std::path::Path, when: std::time::SystemTime) {
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(when)
+        .unwrap();
+}
+
 async fn episode_name(app: &common::TestApp) -> String {
     sqlx::query_scalar("SELECT name FROM media_items WHERE item_type = 'Episode'")
         .fetch_one(&app.pool)
@@ -35,9 +44,10 @@ async fn an_nfo_finished_in_the_second_it_was_read_is_read_again() {
     let video = season.join("Show (2020) - S38E09 - Jersey Score.mkv");
     let nfo = season.join("Show (2020) - S38E09 - Jersey Score.nfo");
     std::fs::write(&video, b"").unwrap();
-    // Half-written: the manager is still writing it.
+    // Half-written: the manager is still writing it, a moment ago.
     std::fs::write(&nfo, "<episodedetails><season>38</season>").unwrap();
-    let written = std::fs::metadata(&nfo).unwrap().modified().unwrap();
+    let written = std::time::SystemTime::now() - std::time::Duration::from_millis(500);
+    set_mtime(&nfo, written);
 
     let tv_root = tree.0.join("tv").to_string_lossy().to_string();
     let tv = libraries::create(
