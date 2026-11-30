@@ -2484,14 +2484,15 @@ mod etag_tests {
         assert!(!later.starts_with("racy:"), "{later}");
         assert!(!etag.starts_with(later.as_str()));
 
-        // Read again while still racy: still not equal, so it is read again.
+        // Read again while still that fresh: the same racy etag, so an
+        // unchanged rescan changes nothing.
         let again = compute_etag_at(
             &video,
             &[Some(nfo.clone())],
             now + Duration::from_millis(10),
         )
         .unwrap();
-        assert_ne!(etag, again);
+        assert_eq!(etag, again);
         let _ = std::fs::remove_dir_all(video.parent().unwrap());
     }
 }

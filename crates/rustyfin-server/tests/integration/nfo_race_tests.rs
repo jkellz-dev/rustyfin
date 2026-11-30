@@ -1,6 +1,6 @@
 //! A media manager writes an episode's NFO beside the file it has just
 //! imported and notifies Rustyfin at the same moment (2026-11-30: The
-//! Simpsons S38E09, NFO written 0.08 s before the scan read it). A scan
+//! Simpsons S38E09, NFO finished 0.08 s before the scan read it). A scan
 //! that reads the NFO half-written, within the second it is finished in,
 //! must not keep the half-read result: mtimes are to the second, so the
 //! finished file looks unchanged.
@@ -9,6 +9,7 @@ use crate::common;
 use rustyfin_data::repo::libraries;
 use rustyfin_services::LibraryScanner;
 use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
 use uuid::Uuid;
 
 struct Tree(PathBuf);
@@ -19,7 +20,7 @@ impl Drop for Tree {
     }
 }
 
-fn set_mtime(path: &std::path::Path, when: std::time::SystemTime) {
+fn set_mtime(path: &std::path::Path, when: SystemTime) {
     std::fs::File::options()
         .write(true)
         .open(path)
@@ -28,8 +29,9 @@ fn set_mtime(path: &std::path::Path, when: std::time::SystemTime) {
         .unwrap();
 }
 
-async fn episode_name(app: &common::TestApp) -> String {
-    sqlx::query_scalar("SELECT name FROM media_items WHERE item_type = 'Episode'")
+/// The episode's name and etag.
+async fn episode(app: &common::TestApp) -> (String, Option<String>) {
+    sqlx::query_as("SELECT name, etag FROM media_items WHERE item_type = 'Episode'")
         .fetch_one(&app.pool)
         .await
         .unwrap()
@@ -46,7 +48,7 @@ async fn an_nfo_finished_in_the_second_it_was_read_is_read_again() {
     std::fs::write(&video, b"").unwrap();
     // Half-written: the manager is still writing it, a moment ago.
     std::fs::write(&nfo, "<episodedetails><season>38</season>").unwrap();
-    let written = std::time::SystemTime::now() - std::time::Duration::from_millis(500);
+    let written = SystemTime::now() - Duration::from_millis(500);
     set_mtime(&nfo, written);
 
     let tv_root = tree.0.join("tv").to_string_lossy().to_string();
@@ -60,10 +62,11 @@ async fn an_nfo_finished_in_the_second_it_was_read_is_read_again() {
     .unwrap()
     .id;
     let scanner = LibraryScanner::new(app.data.clone(), None);
-    scanner
+    let first = scanner
         .scan(tv, std::slice::from_ref(&tv_root))
         .await
         .unwrap();
+    let (_, racy) = episode(&app).await;
 
     // Finished in the same second.
     std::fs::write(
@@ -72,17 +75,18 @@ async fn an_nfo_finished_in_the_second_it_was_read_is_read_again() {
          <episode>9</episode></episodedetails>",
     )
     .unwrap();
-    std::fs::File::options()
-        .write(true)
-        .open(&nfo)
-        .unwrap()
-        .set_modified(written)
-        .unwrap();
+    set_mtime(&nfo, written);
 
-    scanner
+    // Once the files have settled, the next scan reads the episode again.
+    tokio::time::sleep(Duration::from_millis(2600)).await;
+    let second = scanner
         .scan(tv, std::slice::from_ref(&tv_root))
         .await
         .unwrap();
-    assert_eq!(episode_name(&app).await, "Homer the Finished");
+    let (name, settled) = episode(&app).await;
+    assert_eq!(
+        name, "Homer the Finished",
+        "first scan {first:?} etag {racy:?}; second scan {second:?} etag {settled:?}"
+    );
     app.cleanup().await;
 }
