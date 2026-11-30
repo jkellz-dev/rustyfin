@@ -422,6 +422,7 @@ async fn main() -> anyhow::Result<()> {
                     .collect(),
             )),
             waiting: Arc::default(),
+            looking_again: Arc::default(),
         },
     )
     .with_api_keys(api_keys);

@@ -33,6 +33,9 @@ pub struct ScanRuntime {
     /// Folders a notification named while their library was being scanned:
     /// scanned once it is free, so no notification is lost.
     pub waiting: Arc<std::sync::Mutex<HashMap<Uuid, Vec<String>>>>,
+    /// A manager's title folders waiting to be looked at again
+    /// (`Scans::look_again`).
+    pub looking_again: Arc<std::sync::Mutex<HashSet<String>>>,
 }
 
 /// `[[path_map]]` in `rustyfin.toml`: a program that tells Rustyfin about
@@ -89,9 +92,9 @@ pub enum Notified {
     Rescanning,
 }
 
-/// How long a delete's title folders are watched for going away before
-/// they are looked at again anyway (see `recheck_after_delete`).
-const DELETE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+/// When a manager's title folders are looked at again (`look_again`): a
+/// minute after an import, or at most a minute after a delete.
+const LOOK_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Scan starting over the data layer.
 pub struct Scans<'a, D> {
@@ -205,36 +208,66 @@ impl<D: Data> Scans<'_, D> {
             return Ok(Notified::Ignored);
         }
         self.paths_changed(folders).await?;
-        if event.to_ascii_lowercase().ends_with("delete") {
-            self.recheck_after_delete(folders.to_vec());
-        }
+        let deleted = event.to_ascii_lowercase().ends_with("delete");
+        self.look_again(folders.to_vec(), deleted);
         Ok(Notified::Rescanning)
     }
 
-    /// A manager sends its "deleted" while it is still removing the files
-    /// (it deletes and notifies side by side), so the rescan the event
-    /// starts can still find them all and remove nothing. Once the folders
-    /// are gone, or after [`DELETE_WAIT`] (files deleted but the folder
-    /// kept, or the title removed and its files kept), they are looked at
-    /// again: what is gone then goes.
-    fn recheck_after_delete(&self, folders: Vec<String>) {
+    /// A manager notifies while it is still at work on the title: a delete
+    /// arrives while the files are being removed, and an import before the
+    /// NFO, the episode's still and the season's poster are all written. So
+    /// the folders are looked at again: after a delete once they are gone
+    /// (or after [`LOOK_AGAIN_AFTER`], files deleted but the folder kept),
+    /// after anything else [`LOOK_AGAIN_AFTER`] later. One look per folder
+    /// at a time: a burst of notifications for a title (a season imported
+    /// episode by episode) shares it.
+    fn look_again(&self, folders: Vec<String>, deleted: bool) {
+        let folders: Vec<String> = {
+            let mut pending = self
+                .runtime
+                .looking_again
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            folders
+                .into_iter()
+                .filter(|f| pending.insert(f.clone()))
+                .collect()
+        };
+        if folders.is_empty() {
+            return;
+        }
         let data = self.data.clone();
         let runtime = self.runtime.clone();
         tokio::spawn(async move {
             let here: Vec<String> = folders.iter().map(|f| runtime.path_map.apply(f)).collect();
-            let mut waited = std::time::Duration::ZERO;
-            let mut step = std::time::Duration::from_millis(500);
-            while waited < DELETE_WAIT && here.iter().any(|f| std::path::Path::new(f).exists()) {
-                tokio::time::sleep(step).await;
-                waited += step;
-                step = (step * 2).min(std::time::Duration::from_secs(10));
+            if deleted {
+                let mut waited = std::time::Duration::ZERO;
+                let mut step = std::time::Duration::from_millis(500);
+                while waited < LOOK_AGAIN_AFTER
+                    && here.iter().any(|f| std::path::Path::new(f).exists())
+                {
+                    tokio::time::sleep(step).await;
+                    waited += step;
+                    step = (step * 2).min(std::time::Duration::from_secs(10));
+                }
+            } else {
+                tokio::time::sleep(LOOK_AGAIN_AFTER).await;
+            }
+            {
+                let mut pending = runtime
+                    .looking_again
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                for f in &folders {
+                    pending.remove(f);
+                }
             }
             let scans = Scans {
                 data: &data,
                 runtime: &runtime,
             };
             if let Err(e) = scans.paths_changed(&folders).await {
-                tracing::warn!("Rechecking {} after a delete: {e}", folders.join(", "));
+                tracing::warn!("Looking again at {}: {e}", folders.join(", "));
             }
         });
     }

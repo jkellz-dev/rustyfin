@@ -2043,9 +2043,33 @@ fn subtitle_sidecars(file_path: &Path) -> Vec<Option<PathBuf>> {
 }
 
 fn compute_etag(path: &Path, sidecars: &[Option<PathBuf>]) -> anyhow::Result<String> {
+    compute_etag_at(path, sidecars, std::time::SystemTime::now())
+}
+
+/// How recently a file may have changed and still be trusted as finished.
+/// Mtimes are kept to the second, and a program that writes an NFO beside a
+/// file it has just imported can still be writing when the scan reads it,
+/// within the same second, so the finished file would look unchanged.
+const RACY_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// `compute_etag` as of `now`. A file or sidecar changed within
+/// [`RACY_WINDOW`] of `now` gives a `racy:` etag, which no later etag
+/// equals (or starts like), so the next scan reads the item again; older
+/// files keep the etag they always had.
+fn compute_etag_at(
+    path: &Path,
+    sidecars: &[Option<PathBuf>],
+    now: std::time::SystemTime,
+) -> anyhow::Result<String> {
+    // A time after `now` (a clock ahead) counts as recent too.
+    let recent = |modified: std::time::SystemTime| match now.duration_since(modified) {
+        Ok(age) => age < RACY_WINDOW,
+        Err(_) => true,
+    };
     let metadata = std::fs::metadata(path)?;
-    let mtime = metadata
-        .modified()?
+    let modified = metadata.modified()?;
+    let mut racy = recent(modified);
+    let mtime = modified
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
@@ -2053,16 +2077,16 @@ fn compute_etag(path: &Path, sidecars: &[Option<PathBuf>]) -> anyhow::Result<Str
     let mut etag = format!("{mtime}-{size}");
     for sidecar in sidecars.iter().flatten() {
         if let Ok(meta) = std::fs::metadata(sidecar) {
-            let sc_mtime = meta
-                .modified()
-                .ok()
+            let sc_modified = meta.modified().ok();
+            racy |= sc_modified.is_some_and(recent);
+            let sc_mtime = sc_modified
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
             etag.push_str(&format!("-{sc_mtime}"));
         }
     }
-    Ok(etag)
+    Ok(if racy { format!("racy:{etag}") } else { etag })
 }
 
 /// What a track's album NFO says of it, and whether that NFO's content
@@ -2427,4 +2451,36 @@ fn group_auto_sets(found: Vec<(Uuid, String, Option<String>)>) -> Vec<AutoSet> {
     let mut sets: Vec<AutoSet> = groups.into_values().collect();
     sets.sort_by(|a, b| a.name.cmp(&b.name).then(a.tmdb_id.cmp(&b.tmdb_id)));
     sets
+}
+
+#[cfg(test)]
+mod etag_tests {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    fn files() -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("rf-etag-{}", Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let video = dir.join("Show - S01E01.mkv");
+        let nfo = dir.join("Show - S01E01.nfo");
+        std::fs::write(&video, b"video").unwrap();
+        std::fs::write(&nfo, b"<episodedetails/>").unwrap();
+        (video, nfo)
+    }
+
+    #[test]
+    fn a_sidecar_written_just_now_is_not_trusted_yet() {
+        let (video, nfo) = files();
+        let now = SystemTime::now();
+        let etag = compute_etag_at(&video, &[Some(nfo.clone())], now).unwrap();
+        assert!(etag.starts_with("racy:"), "{etag}");
+
+        // The same files, looked at later: the usual etag, which the racy
+        // one never equals or starts like.
+        let later =
+            compute_etag_at(&video, &[Some(nfo.clone())], now + Duration::from_secs(5)).unwrap();
+        assert!(!later.starts_with("racy:"), "{later}");
+        assert!(!etag.starts_with(later.as_str()));
+        let _ = std::fs::remove_dir_all(video.parent().unwrap());
+    }
 }

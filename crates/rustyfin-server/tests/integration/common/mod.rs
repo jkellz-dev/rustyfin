@@ -232,6 +232,7 @@ impl TestApp {
                 people_cache_dir: people_cache_dir.clone(),
                 path_map: Arc::new(rustyfin_services::scans::PathMap::new(extras.path_map)),
                 waiting: Arc::default(),
+                looking_again: Arc::default(),
             },
         )
         .with_api_keys(extras.api_keys);
