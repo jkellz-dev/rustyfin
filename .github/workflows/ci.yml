@@ -147,7 +147,7 @@ jobs:
         run: mbx test --lib
 
       - name: Run integration tests
-        run: mbx test -p rustyfin-server --test integration -- --test-threads=1
+        run: mbx test -p rustyfin-server --test integration
 
       # The other crates' own test files (rustyfin-common, -media, -services...);
       # --tests reruns their unit tests too, which are quick.
