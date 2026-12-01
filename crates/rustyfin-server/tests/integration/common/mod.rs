@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use axum::{
     Router,
@@ -12,6 +12,7 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::{Executor, PgPool};
 use tokio::sync::RwLock;
 use tower::ServiceExt;
+use tracing::Instrument;
 use uuid::Uuid;
 
 use rustyfin_data::repo::{libraries, media_items, sessions, users};
@@ -157,45 +158,57 @@ impl TestApp {
         let database_url = std::env::var("DATABASE_URL")
             .unwrap_or_else(|_| "postgres://rustyfin:rustyfin@localhost:5432/rustyfin".to_string());
 
+        let _ = test_traces();
         let schema = format!("test_{}", Uuid::new_v4().simple());
+        let setup =
+            tracing::info_span!(target: "rustyfin::test", "test.setup", test.schema = %schema);
+        let (schema, pool) = async move {
+            // Connect to the database to create the schema.
+            let setup_pool = PgPoolOptions::new()
+                .max_connections(2)
+                .connect(&database_url)
+                .await
+                .expect("failed to connect to test database");
 
-        // Connect to the database to create the schema.
-        let setup_pool = PgPoolOptions::new()
-            .max_connections(2)
-            .connect(&database_url)
-            .await
-            .expect("failed to connect to test database");
+            setup_pool
+                .execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                    "CREATE SCHEMA \"{}\"",
+                    schema
+                ))))
+                .await
+                .expect("failed to create test schema");
 
-        setup_pool
-            .execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-                "CREATE SCHEMA \"{}\"",
-                schema
-            ))))
-            .await
-            .expect("failed to create test schema");
+            drop(setup_pool);
 
-        drop(setup_pool);
+            // Build the main pool with search_path set on every connection. It is
+            // a connection option, not an after-connect hook, so pools made from
+            // this one's options (link_scope's local-only pool) use the schema too.
+            let options = database_url
+                .parse::<sqlx::postgres::PgConnectOptions>()
+                .expect("database url")
+                .options([("search_path", schema.as_str())]);
+            let pool = PgPoolOptions::new()
+                .max_connections(5)
+                .acquire_timeout(acquire_timeout.unwrap_or(std::time::Duration::from_secs(30)))
+                .connect_with(options)
+                .await
+                .expect("failed to connect to test database with schema");
 
-        // Build the main pool with search_path set on every connection. It is
-        // a connection option, not an after-connect hook, so pools made from
-        // this one's options (link_scope's local-only pool) use the schema too.
-        let options = database_url
-            .parse::<sqlx::postgres::PgConnectOptions>()
-            .expect("database url")
-            .options([("search_path", schema.as_str())]);
-        let pool = PgPoolOptions::new()
-            .max_connections(5)
-            .acquire_timeout(acquire_timeout.unwrap_or(std::time::Duration::from_secs(30)))
-            .connect_with(options)
-            .await
-            .expect("failed to connect to test database with schema");
-
-        // Run migrations within this schema.
-        let migrations_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
-        let migrator = sqlx::migrate::Migrator::new(migrations_path.as_path())
-            .await
-            .expect("failed to load migrations");
-        migrator.run(&pool).await.expect("failed to run migrations");
+            // Run migrations within this schema.
+            let migrations_path =
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
+            let migrator = sqlx::migrate::Migrator::new(migrations_path.as_path())
+                .await
+                .expect("failed to load migrations");
+            migrator
+                .run(&pool)
+                .instrument(tracing::info_span!(target: "rustyfin::test", "test.migrate"))
+                .await
+                .expect("failed to run migrations");
+            (schema, pool)
+        }
+        .instrument(setup)
+        .await;
 
         // Build AppState with minimal config.
         let data = rustyfin_data::PgData::from_pool(&pool);
@@ -611,6 +624,10 @@ impl TestApp {
 
     /// Drop the test schema and all its objects.
     pub async fn cleanup(&self) {
+        // This test's spans out before the process may end.
+        if let Some(provider) = test_traces() {
+            let _ = provider.force_flush();
+        }
         self.search.drop_indexes().await;
         let _ = std::fs::remove_dir_all(image_cache_dir(&self.schema));
         let _ = self
@@ -621,6 +638,53 @@ impl TestApp {
             ))))
             .await;
     }
+}
+
+/// Traces of the test run, when `RUSTYFIN_TEST_OTLP` names an OTLP/HTTP
+/// collector (the builder sets it; CI and local runs leave it unset, and
+/// then nothing is traced). Spans are the server's own (requests, scans,
+/// SQL) plus each test's setup, under the service `rustyfin-tests`, with
+/// the run's id (`RUSTYFIN_TEST_RUN`, the commit) as a resource attribute.
+/// The test runner names each test's thread after the test, and every span
+/// carries its thread's name (`thread.name`), so a trace search by test
+/// name finds that test's spans.
+fn test_traces() -> Option<&'static opentelemetry_sdk::trace::SdkTracerProvider> {
+    static PROVIDER: OnceLock<Option<opentelemetry_sdk::trace::SdkTracerProvider>> =
+        OnceLock::new();
+    PROVIDER
+        .get_or_init(|| {
+            use opentelemetry_otlp::WithExportConfig;
+            use tracing_subscriber::util::SubscriberInitExt;
+            let endpoint = std::env::var("RUSTYFIN_TEST_OTLP").ok()?;
+            let endpoint = endpoint.trim().trim_end_matches('/');
+            if endpoint.is_empty() {
+                return None;
+            }
+            let exporter = opentelemetry_otlp::SpanExporter::builder()
+                .with_http()
+                .with_endpoint(format!("{endpoint}/v1/traces"))
+                .build()
+                .ok()?;
+            let run = std::env::var("RUSTYFIN_TEST_RUN").unwrap_or_else(|_| "local".into());
+            let resource = opentelemetry_sdk::Resource::builder()
+                .with_service_name("rustyfin-tests")
+                .with_attribute(opentelemetry::KeyValue::new("test.run", run))
+                .build();
+            let provider = opentelemetry_sdk::trace::SdkTracerProvider::builder()
+                .with_batch_exporter(exporter)
+                .with_resource(resource)
+                .build();
+            // Traces only: the tests' own output stays as it was.
+            let installed = rustyfin_server::telemetry::subscriber(
+                Some(&provider),
+                false,
+                std::io::sink,
+                "off",
+            )
+            .try_init();
+            installed.ok().map(|()| provider)
+        })
+        .as_ref()
 }
 
 /// Each app's own image cache, created empty. All integration tests share one
