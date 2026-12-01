@@ -197,9 +197,14 @@ impl TestApp {
             // Run migrations within this schema.
             let migrations_path =
                 PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
-            let migrator = sqlx::migrate::Migrator::new(migrations_path.as_path())
+            let mut migrator = sqlx::migrate::Migrator::new(migrations_path.as_path())
                 .await
                 .expect("failed to load migrations");
+            // Each test migrates its own schema, so the database-wide lock
+            // sqlx takes (an advisory lock keyed on the database) only made
+            // every test wait for all the others: 17 of each test's 19 s of
+            // setup, traced on 2026-12-01.
+            migrator.set_locking(false);
             migrator
                 .run(&pool)
                 .instrument(tracing::info_span!(target: "rustyfin::test", "test.migrate"))
