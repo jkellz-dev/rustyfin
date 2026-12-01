@@ -616,14 +616,7 @@ impl TestApp {
         let _ = std::fs::remove_dir_all(image_cache_dir(&self.schema));
         self.pool.close().await;
         let base = self.pool.connect_options();
-        let database = test_database_name(&base, &self.schema);
-        let mut admin = admin_connection(&base).await;
-        let _ = admin
-            .execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-                "DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE)"
-            ))))
-            .await;
-        let _ = admin.close().await;
+        drop_later(&base, test_database_name(&base, &self.schema));
     }
 }
 
@@ -655,6 +648,40 @@ async fn admin_connection(options: &sqlx::postgres::PgConnectOptions) -> sqlx::P
     sqlx::PgConnection::connect_with(&options.clone().database(&base_database(options)))
         .await
         .expect("failed to connect to the test database server")
+}
+
+/// Drop the database `name` on a thread of its own, one after another, so
+/// no test waits for it: dropping a database makes Postgres checkpoint,
+/// which took ~1.3 s per test with 16 tests dropping at once (traced
+/// 2026-12-01). What is still queued when the process ends is swept by the
+/// next run.
+fn drop_later(options: &sqlx::postgres::PgConnectOptions, name: String) {
+    static DROPPER: OnceLock<std::sync::Mutex<std::sync::mpsc::Sender<String>>> = OnceLock::new();
+    let sender = DROPPER.get_or_init(|| {
+        let (sender, names) = std::sync::mpsc::channel::<String>();
+        let options = options.clone();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime");
+            runtime.block_on(async move {
+                let mut admin = admin_connection(&options).await;
+                for name in names {
+                    let _ = admin
+                        .execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                            "DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)"
+                        ))))
+                        .await;
+                }
+            });
+        });
+        std::sync::Mutex::new(sender)
+    });
+    let _ = sender
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .send(name);
 }
 
 /// The template every test's database is copied from, with all migrations
@@ -723,11 +750,7 @@ async fn make_template(options: sqlx::postgres::PgConnectOptions) -> String {
     .await
     .expect("list leftover test databases");
     for name in leftovers {
-        let _ = admin
-            .execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-                "DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)"
-            ))))
-            .await;
+        drop_later(&options, name);
     }
     let exists: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)")
