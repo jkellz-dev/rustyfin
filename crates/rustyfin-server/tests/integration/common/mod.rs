@@ -163,53 +163,32 @@ impl TestApp {
         let setup =
             tracing::info_span!(target: "rustyfin::test", "test.setup", test.schema = %schema);
         let (schema, pool) = async move {
-            // Connect to the database to create the schema.
-            let setup_pool = PgPoolOptions::new()
-                .max_connections(2)
-                .connect(&database_url)
-                .await
-                .expect("failed to connect to test database");
-
-            setup_pool
-                .execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-                    "CREATE SCHEMA \"{}\"",
-                    schema
-                ))))
-                .await
-                .expect("failed to create test schema");
-
-            drop(setup_pool);
-
-            // Build the main pool with search_path set on every connection. It is
-            // a connection option, not an after-connect hook, so pools made from
-            // this one's options (link_scope's local-only pool) use the schema too.
-            let options = database_url
+            // Each test has its own database, copied from a template the
+            // migrations ran into once (`migrated_template`): a copy takes a
+            // fraction of a second where 39 migrations took 3 s (2026-12-01).
+            let base = database_url
                 .parse::<sqlx::postgres::PgConnectOptions>()
-                .expect("database url")
-                .options([("search_path", schema.as_str())]);
+                .expect("database url");
+            let template = migrated_template(&base).await;
+            let database = test_database_name(&base, &schema);
+            let mut admin = admin_connection(&base).await;
+            admin
+                .execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                    "CREATE DATABASE \"{database}\" TEMPLATE \"{template}\""
+                ))))
+                .instrument(tracing::info_span!(target: "rustyfin::test", "test.clone"))
+                .await
+                .expect("failed to copy the template database");
+            let _ = admin.close().await;
+
+            // Pools made from this one's options (link_scope's local-only
+            // pool) reach the same database.
             let pool = PgPoolOptions::new()
                 .max_connections(5)
                 .acquire_timeout(acquire_timeout.unwrap_or(std::time::Duration::from_secs(30)))
-                .connect_with(options)
+                .connect_with(base.database(&database))
                 .await
-                .expect("failed to connect to test database with schema");
-
-            // Run migrations within this schema.
-            let migrations_path =
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
-            let mut migrator = sqlx::migrate::Migrator::new(migrations_path.as_path())
-                .await
-                .expect("failed to load migrations");
-            // Each test migrates its own schema, so the database-wide lock
-            // sqlx takes (an advisory lock keyed on the database) only made
-            // every test wait for all the others: 17 of each test's 19 s of
-            // setup, traced on 2026-12-01.
-            migrator.set_locking(false);
-            migrator
-                .run(&pool)
-                .instrument(tracing::info_span!(target: "rustyfin::test", "test.migrate"))
-                .await
-                .expect("failed to run migrations");
+                .expect("failed to connect to the test database");
             (schema, pool)
         }
         .instrument(setup)
@@ -627,7 +606,7 @@ impl TestApp {
 
     // ── Cleanup ───────────────────────────────────────────────────────
 
-    /// Drop the test schema and all its objects.
+    /// Drop the test's database, search indexes and image cache.
     pub async fn cleanup(&self) {
         // This test's spans out before the process may end.
         if let Some(provider) = test_traces() {
@@ -635,14 +614,155 @@ impl TestApp {
         }
         self.search.drop_indexes().await;
         let _ = std::fs::remove_dir_all(image_cache_dir(&self.schema));
-        let _ = self
-            .pool
+        self.pool.close().await;
+        let base = self.pool.connect_options();
+        let database = test_database_name(&base, &self.schema);
+        let mut admin = admin_connection(&base).await;
+        let _ = admin
             .execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-                "DROP SCHEMA \"{}\" CASCADE",
-                self.schema
+                "DROP DATABASE IF EXISTS \"{database}\" WITH (FORCE)"
+            ))))
+            .await;
+        let _ = admin.close().await;
+    }
+}
+
+/// The name of the database `DATABASE_URL` names: the one the tests' own
+/// databases and template are named after, and dropped beside.
+fn base_database(options: &sqlx::postgres::PgConnectOptions) -> String {
+    let name = options.get_database().unwrap_or("rustyfin");
+    // A test's pool names the test's own database: its base is the part
+    // before the test's suffix.
+    name.split_once(TEST_DATABASE_MARK)
+        .map_or(name, |(base, _)| base)
+        .to_string()
+}
+
+/// Between the base database's name and a test's in a test database's name.
+const TEST_DATABASE_MARK: &str = "__t_";
+
+/// The test's own database: the base database's name and the test's id.
+fn test_database_name(options: &sqlx::postgres::PgConnectOptions, schema: &str) -> String {
+    format!(
+        "{}{TEST_DATABASE_MARK}{}",
+        base_database(options),
+        schema.trim_start_matches("test_")
+    )
+}
+
+/// A connection to the base database, to create and drop the others.
+async fn admin_connection(options: &sqlx::postgres::PgConnectOptions) -> sqlx::PgConnection {
+    use sqlx::Connection;
+    sqlx::PgConnection::connect_with(&options.clone().database(&base_database(options)))
+        .await
+        .expect("failed to connect to the test database server")
+}
+
+/// The template every test's database is copied from, with all migrations
+/// applied: made once per test process, named after the migrations' content
+/// (a changed or added migration makes a new one), and kept for the next
+/// run while they stay the same. The first test process to need it builds
+/// it under a lock, as `<name>_partial`, and renames it when complete, so a
+/// run cut short never leaves a half-migrated template to copy. Leftover
+/// test databases of an earlier run (a test that panicked before its
+/// cleanup) are dropped here too.
+async fn migrated_template(options: &sqlx::postgres::PgConnectOptions) -> String {
+    static TEMPLATE: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
+    // Each test has its own runtime: the template is made on a thread of
+    // its own, with a runtime of its own, so no test's runtime ends under it.
+    let options = options.clone();
+    TEMPLATE
+        .get_or_init(|| async move {
+            std::thread::spawn(move || {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("runtime")
+                    .block_on(
+                        make_template(options).instrument(
+                            tracing::info_span!(target: "rustyfin::test", "test.template"),
+                        ),
+                    )
+            })
+            .join()
+            .expect("making the template database panicked")
+        })
+        .await
+        .clone()
+}
+
+async fn make_template(options: sqlx::postgres::PgConnectOptions) -> String {
+    use sqlx::Connection;
+    let migrations_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
+    let migrator = sqlx::migrate::Migrator::new(migrations_path.as_path())
+        .await
+        .expect("failed to load migrations");
+    // FNV-1a over every migration's version and checksum.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for m in migrator.iter() {
+        for byte in m.version.to_le_bytes().iter().chain(m.checksum.iter()) {
+            hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    let base = base_database(&options);
+    let template = format!("{base}__tpl_{hash:016x}");
+    let partial = format!("{template}_partial");
+
+    let mut admin = admin_connection(&options).await;
+    // One process at a time makes templates and sweeps (the key: "rftp").
+    admin
+        .execute("SELECT pg_advisory_lock(1920234608)")
+        .await
+        .expect("template lock");
+    let leftovers: Vec<String> = sqlx::query_scalar(
+        "SELECT datname FROM pg_database WHERE starts_with(datname, $1) \
+         OR (starts_with(datname, $2) AND datname <> $3)",
+    )
+    .bind(format!("{base}{TEST_DATABASE_MARK}"))
+    .bind(format!("{base}__tpl_"))
+    .bind(&template)
+    .fetch_all(&mut admin)
+    .await
+    .expect("list leftover test databases");
+    for name in leftovers {
+        let _ = admin
+            .execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                "DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)"
             ))))
             .await;
     }
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)")
+            .bind(&template)
+            .fetch_one(&mut admin)
+            .await
+            .expect("look for the template");
+    if !exists {
+        admin
+            .execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                "CREATE DATABASE \"{partial}\""
+            ))))
+            .await
+            .expect("create the template database");
+        let mut conn = sqlx::PgConnection::connect_with(&options.clone().database(&partial))
+            .await
+            .expect("connect to the template database");
+        migrator
+            .run(&mut conn)
+            .instrument(tracing::info_span!(target: "rustyfin::test", "test.migrate"))
+            .await
+            .expect("failed to run migrations");
+        let _ = conn.close().await;
+        admin
+            .execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                "ALTER DATABASE \"{partial}\" RENAME TO \"{template}\""
+            ))))
+            .await
+            .expect("name the template database");
+    }
+    let _ = admin.execute("SELECT pg_advisory_unlock(1920234608)").await;
+    let _ = admin.close().await;
+    template
 }
 
 /// Traces of the test run, when `RUSTYFIN_TEST_OTLP` names an OTLP/HTTP

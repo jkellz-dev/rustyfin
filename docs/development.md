@@ -339,7 +339,9 @@ cd frontend && cargo test              # The admin's logic, on the host
 
 - **Route tests** (`crates/rustyfin-server/tests/`) start the real router against a Postgres database named by
   `DATABASE_URL` (`docker compose up -d` provides one); each test makes its own users and libraries through
-  `tests/common/mod.rs`.
+  `tests/common/mod.rs`. Each test gets a database of its own, copied from a template the migrations run into once
+  (named `<database>__tpl_<hash>`, kept between runs while the migrations stay the same), so the role needs to be
+  allowed to create databases.
 - **Unit tests** sit next to the code: file and folder naming, NFO parsing, play-method decisions, the scan board, ...
 - **Admin tests** cover what the admin decides (addresses, sorting, wording, the player's choices); what needs a
   browser is checked by hand or with Playwright.
