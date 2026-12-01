@@ -357,6 +357,26 @@ pub fn resolve_audio_track(path: &Path) -> ResolvedItem {
 /// `"Test Show (2021)"` is `("Test Show", Some(2021))`. Only a trailing `(YYYY)`
 /// counts, after any provider tags (`[tmdbid-1]`) are set aside, so
 /// `"1989 (Taylor's Version)"` and `"Bad (2012 Remaster)"` keep their names.
+/// The disc number of a disc folder inside an album: "CD 01", "cd1",
+/// "Disc 2", "Disk 3", "Disc 01 (Hugo Wolf)", "Digital Media 1". As
+/// Jellyfin's album parser: a disc prefix, an optional separator, a number,
+/// then nothing or a non-alphanumeric character. `None` for any other name.
+pub fn disc_folder_number(name: &str) -> Option<u32> {
+    let lower = name.trim().to_lowercase();
+    let rest = ["digital media", "disc", "disk", "cd"]
+        .iter()
+        .find_map(|prefix| lower.strip_prefix(prefix))?;
+    let rest = rest.trim_start_matches([' ', '-', '_', '.']);
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    if digits.is_empty() {
+        return None;
+    }
+    match rest[digits.len()..].chars().next() {
+        Some(c) if c.is_alphanumeric() => None,
+        _ => digits.parse().ok(),
+    }
+}
+
 pub fn split_folder_year(raw: &str) -> (String, Option<i32>) {
     let without_tags = RE_PROVIDER_ID.replace_all(raw, "");
     // An empty year ("Baby Driver 2 ()") says nothing.
@@ -2467,6 +2487,30 @@ mod tests {
         assert!(is_audio_file(Path::new(
             "/music/Artist/Album/Disc 01 (Hugo Wolf)/01 - Track.flac"
         )));
+    }
+}
+
+#[cfg(test)]
+mod disc_folder_tests {
+    use super::disc_folder_number;
+
+    #[test]
+    fn disc_folders_are_recognised() {
+        assert_eq!(disc_folder_number("CD 01"), Some(1));
+        assert_eq!(disc_folder_number("cd1"), Some(1));
+        assert_eq!(disc_folder_number("Disc 2"), Some(2));
+        assert_eq!(disc_folder_number("disk-3"), Some(3));
+        assert_eq!(disc_folder_number("Disc 01 (Hugo Wolf)"), Some(1));
+        assert_eq!(disc_folder_number("Digital Media 04"), Some(4));
+    }
+
+    #[test]
+    fn other_folders_are_not_discs() {
+        assert_eq!(disc_folder_number("Discovery"), None);
+        assert_eq!(disc_folder_number("CDs"), None);
+        assert_eq!(disc_folder_number("Disc"), None);
+        assert_eq!(disc_folder_number("cd2b"), None);
+        assert_eq!(disc_folder_number("Artwork"), None);
     }
 }
 

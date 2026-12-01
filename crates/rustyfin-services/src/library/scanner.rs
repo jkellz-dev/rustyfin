@@ -1230,11 +1230,18 @@ impl<D: Data> LibraryScanner<D> {
         for chunk in audio_files.chunks(PROBE_CONCURRENCY) {
             let futures: Vec<_> = chunk
                 .iter()
-                .map(|audio_file| {
+                .map(|(audio_file, disc)| {
                     let filename = audio_file
                         .file_name()
                         .and_then(|n| n.to_str())
                         .unwrap_or("");
+                    // An NFO names a disc's track by its path in the album
+                    // ("CD 01/01 - x.flac") or by its file name.
+                    let relative = audio_file
+                        .strip_prefix(album_dir)
+                        .ok()
+                        .and_then(|p| p.to_str())
+                        .unwrap_or(filename);
                     self.ingest_audio_track(
                         audio_file,
                         library_id,
@@ -1242,14 +1249,18 @@ impl<D: Data> LibraryScanner<D> {
                         album_id,
                         artist_name,
                         TrackNfo {
-                            track: track_map.get(filename).copied(),
+                            track: track_map
+                                .get(relative)
+                                .or_else(|| track_map.get(filename))
+                                .copied(),
                             album_changed: nfo_changed,
+                            disc: *disc,
                         },
                     )
                 })
                 .collect();
             let done = futures_util::future::join_all(futures).await;
-            outcomes.extend(chunk.iter().zip(done));
+            outcomes.extend(chunk.iter().map(|(path, _)| path).zip(done));
         }
         self.spent("tracks", t);
         for (audio_file, outcome) in outcomes {
@@ -1279,6 +1290,7 @@ impl<D: Data> LibraryScanner<D> {
         let TrackNfo {
             track: nfo_track,
             album_changed: nfo_changed,
+            disc: folder_disc,
         } = nfo;
         let path_str = file_path.to_string_lossy().to_string();
         let t = Instant::now();
@@ -1359,6 +1371,7 @@ impl<D: Data> LibraryScanner<D> {
             let year = tags.as_ref().and_then(|t| t.year);
             (title, track_num, disc_num, year)
         };
+        let disc_num = disc_num.or(folder_disc);
         if let Some(existing) = existing {
             let probe_result = self.probe(file_path).await;
 
@@ -2193,6 +2206,9 @@ fn compute_etag_at(
 struct TrackNfo<'a> {
     track: Option<&'a rustyfin_common::nfo::NfoTrack>,
     album_changed: bool,
+    /// The number of the disc folder the track is in, if any: its disc
+    /// when neither the NFO nor its tags give one.
+    disc: Option<i32>,
 }
 
 /// An album NFO's content as a change tag ("nfo-<length>-<FNV-1a 64>"), if
@@ -2385,16 +2401,36 @@ async fn collect_video_files(dir: &Path) -> Vec<PathBuf> {
     .unwrap_or_default()
 }
 
-async fn collect_audio_files(dir: &Path) -> Vec<PathBuf> {
+/// An album's audio files, with the disc number of the disc folder ("CD 01",
+/// "Disc 2") each is in, if any: the album folder's own files and those of
+/// its disc folders, one level down. Other subfolders are not the album's.
+async fn collect_audio_files(dir: &Path) -> Vec<(PathBuf, Option<i32>)> {
     let dir = dir.to_path_buf();
     tokio::task::spawn_blocking(move || {
+        fn audio_in(dir: &Path, disc: Option<i32>, files: &mut Vec<(PathBuf, Option<i32>)>) {
+            if let Ok(entries) = std::fs::read_dir(dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_file() && is_audio_file(&path) {
+                        files.push((path, disc));
+                    }
+                }
+            }
+        }
         let mut files = Vec::new();
-        // Only scan the immediate directory (no recursion into subdirs)
+        audio_in(&dir, None, &mut files);
         if let Ok(entries) = std::fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.is_file() && is_audio_file(&path) {
-                    files.push(path);
+                if !path.is_dir() || has_ignored_file_name(&path) {
+                    continue;
+                }
+                let disc = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .and_then(rustyfin_common::naming::disc_folder_number);
+                if let Some(disc) = disc {
+                    audio_in(&path, i32::try_from(disc).ok(), &mut files);
                 }
             }
         }
