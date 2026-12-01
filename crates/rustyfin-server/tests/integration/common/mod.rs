@@ -9,7 +9,7 @@ use axum::{
 };
 use serde_json::Value;
 use sqlx::postgres::PgPoolOptions;
-use sqlx::{Executor, PgPool};
+use sqlx::{Connection, Executor, PgPool};
 use tokio::sync::RwLock;
 use tower::ServiceExt;
 use tracing::Instrument;
@@ -652,7 +652,6 @@ fn test_database_name(options: &sqlx::postgres::PgConnectOptions, schema: &str) 
 
 /// A connection to the base database, to create and drop the others.
 async fn admin_connection(options: &sqlx::postgres::PgConnectOptions) -> sqlx::PgConnection {
-    use sqlx::Connection;
     sqlx::PgConnection::connect_with(&options.clone().database(&base_database(options)))
         .await
         .expect("failed to connect to the test database server")
@@ -692,7 +691,6 @@ async fn migrated_template(options: &sqlx::postgres::PgConnectOptions) -> String
 }
 
 async fn make_template(options: sqlx::postgres::PgConnectOptions) -> String {
-    use sqlx::Connection;
     let migrations_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
     let migrator = sqlx::migrate::Migrator::new(migrations_path.as_path())
         .await
