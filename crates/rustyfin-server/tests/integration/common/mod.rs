@@ -749,6 +749,14 @@ async fn make_template(options: sqlx::postgres::PgConnectOptions) -> String {
     .fetch_all(&mut admin)
     .await
     .expect("list leftover test databases");
+    if !leftovers.is_empty() {
+        // On stderr, uncaptured (this is not a test's thread): how far the
+        // last run's drops fell behind.
+        eprintln!(
+            "test databases: sweeping {} left by an earlier run",
+            leftovers.len()
+        );
+    }
     for name in leftovers {
         drop_later(&options, name);
     }
