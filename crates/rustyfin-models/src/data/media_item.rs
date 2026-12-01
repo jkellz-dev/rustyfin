@@ -355,6 +355,16 @@ pub trait MediaItemStore {
     /// gone); how many went.
     fn delete_under_path(&self, path: &str) -> impl Future<Output = DataResult<u64>> + Send;
 
+    /// Remove the `item_type` folders (`Series`, `MusicArtist`) of a library
+    /// whose directory sits inside another of the same type, with the rows
+    /// under them, as long as no episode or track still belongs to them;
+    /// how many went.
+    fn delete_nested_folders(
+        &self,
+        library_id: Uuid,
+        item_type: &str,
+    ) -> impl Future<Output = DataResult<u64>> + Send;
+
     /// The paths of the items of `item_type` whose provider id `key` (`Imdb`,
     /// `Tmdb`, `Tvdb`) is `value`, in any case.
     fn paths_by_external_id(

@@ -240,6 +240,16 @@ impl MediaItemStore for PgMediaItems {
         repo::delete_under_path(&self.pool, path).await.data()
     }
 
+    async fn delete_nested_folders(
+        &self,
+        library_id: uuid::Uuid,
+        item_type: &str,
+    ) -> DataResult<u64> {
+        repo::delete_nested_folders(&self.pool, library_id, item_type)
+            .await
+            .data()
+    }
+
     async fn paths_by_external_id(
         &self,
         item_type: &str,

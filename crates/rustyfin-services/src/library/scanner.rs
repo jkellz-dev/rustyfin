@@ -282,16 +282,35 @@ impl<D: Data> LibraryScanner<D> {
                 continue;
             }
 
+            // A folder inside the library (a notification names a show's,
+            // an artist's or a film's folder) is scanned at its own level: a
+            // show's folder as that show, never as a library of shows, whose
+            // season folders would each become a show.
+            let top = top_folder_inside(&lib.paths, &path);
             match library_type {
                 "movies" => {
                     self.scan_movies(&path, library_id, &mut result).await;
                 }
-                "tvshows" => {
-                    self.scan_tvshows(&path, library_id, &mut result).await;
-                }
-                "music" => {
-                    self.scan_music(&path, library_id, &mut result).await;
-                }
+                "tvshows" => match &top {
+                    Some(series_dir) => {
+                        self.scan_one_series(series_dir, library_id, &mut result)
+                            .await;
+                    }
+                    None => {
+                        self.scan_tvshows(&path, library_id, &mut result).await;
+                        self.remove_nested_folders(library_id, "Series").await;
+                    }
+                },
+                "music" => match &top {
+                    Some(artist_dir) => {
+                        self.scan_one_artist(artist_dir, library_id, &mut result)
+                            .await;
+                    }
+                    None => {
+                        self.scan_music(&path, library_id, &mut result).await;
+                        self.remove_nested_folders(library_id, "MusicArtist").await;
+                    }
+                },
                 other => {
                     tracing::warn!("Unknown library type '{other}', skipping");
                     board.part_done(library_id);
@@ -756,6 +775,61 @@ impl<D: Data> LibraryScanner<D> {
         }
     }
 
+    /// One show's folder, named by a notification.
+    async fn scan_one_series(&self, series_dir: &Path, library_id: Uuid, result: &mut ScanResult) {
+        ScanBoard::global().add_total(library_id, 1);
+        ScanBoard::global().step(library_id);
+        let series_name = series_dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("Unknown Series")
+            .to_string();
+        if let Err(e) = self
+            .scan_series(series_dir, &series_name, library_id, result)
+            .await
+        {
+            tracing::error!("Error scanning series '{series_name}': {e}");
+            result.errors += 1;
+        }
+    }
+
+    /// One artist's folder, named by a notification.
+    async fn scan_one_artist(&self, artist_dir: &Path, library_id: Uuid, result: &mut ScanResult) {
+        ScanBoard::global().add_total(library_id, 1);
+        ScanBoard::global().step(library_id);
+        let artist_name = artist_dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("Unknown Artist")
+            .to_string();
+        if let Err(e) = self
+            .scan_artist(artist_dir, &artist_name, library_id, result)
+            .await
+        {
+            tracing::error!("Error scanning artist '{artist_name}': {e}");
+            result.errors += 1;
+        }
+    }
+
+    /// Shows (or artists) whose folder sits inside another's: season (or
+    /// album) folders a notification's scan once took for shows (artists),
+    /// before folder scans kept to their level. Removed once a whole scan
+    /// has moved their episodes (tracks) back to the real one.
+    async fn remove_nested_folders(&self, library_id: Uuid, item_type: &str) {
+        match self
+            .data
+            .media_items()
+            .delete_nested_folders(library_id, item_type)
+            .await
+        {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(
+                "Removed {n} {item_type} folder(s) that were another's subfolder in library {library_id}"
+            ),
+            Err(e) => tracing::warn!("Could not remove nested {item_type} folders: {e}"),
+        }
+    }
+
     #[tracing::instrument(skip_all, fields(rustyfin.task = "library_scan"))]
     async fn scan_series(
         &self,
@@ -1217,8 +1291,12 @@ impl<D: Data> LibraryScanner<D> {
         let existing = self.data.media_items().find_by_path(&path_str).await?;
         self.spent("track: database lookup", t);
         let t = Instant::now();
+        // Unchanged also means under this artist and album: a track a folder
+        // scan once put under a stray artist goes back.
         if let Some(existing) = &existing
             && !nfo_changed
+            && (existing.owner_id.is_some()
+                || (existing.series_id == Some(artist_id) && existing.season_id == Some(album_id)))
             && existing.etag.as_deref().is_some_and(|stored| {
                 stored == etag
                     || stored
@@ -1449,9 +1527,14 @@ impl<D: Data> LibraryScanner<D> {
         self.spent("episode: stat and lookup", t);
         let t = Instant::now();
 
-        // Check if already exists and unchanged
+        // Check if already exists and unchanged. Unchanged also means under
+        // this show and season: an episode a folder scan once put under a
+        // stray show goes back (a linked copy's merge owns the places of
+        // rows it made versions).
         if let Some(existing) = found {
-            if existing.etag.as_deref() == Some(&etag) {
+            let placed = existing.owner_id.is_some()
+                || (existing.series_id == Some(series_id) && existing.season_id == Some(season_id));
+            if existing.etag.as_deref() == Some(&etag) && placed {
                 let _upkeep = SpentOnDrop(self, "episode: unchanged upkeep (streams, still)", t);
                 self.refresh_stale_streams(existing.id, file_path).await;
                 // The still may have been written after the first scan.
@@ -2040,6 +2123,19 @@ fn subtitle_sidecars(file_path: &Path) -> Vec<Option<PathBuf>> {
         .into_iter()
         .map(|f| Some(f.path))
         .collect()
+}
+
+/// For `path` strictly inside one of the library's `roots`: the folder at
+/// the top of the library that holds it (a show's or an artist's folder).
+/// `None` for a root itself, or a path outside them all.
+fn top_folder_inside(roots: &[String], path: &Path) -> Option<PathBuf> {
+    let root = roots
+        .iter()
+        .map(|r| Path::new(r.trim_end_matches('/')))
+        .filter(|r| path.starts_with(r) && path != *r)
+        .max_by_key(|r| r.as_os_str().len())?;
+    let first = path.strip_prefix(root).ok()?.components().next()?;
+    Some(root.join(first))
 }
 
 fn compute_etag(path: &Path, sidecars: &[Option<PathBuf>]) -> anyhow::Result<String> {

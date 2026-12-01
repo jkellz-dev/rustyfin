@@ -880,6 +880,31 @@ pub async fn delete_under_path(pool: &PgPool, path: &str) -> Result<u64, sqlx::E
     Ok(result.rows_affected())
 }
 
+/// Delete a library's `item_type` folders whose directory is inside another
+/// of the same type, and the rows under them (`parent_id` cascades), when no
+/// episode or track still names them as its show or artist.
+pub async fn delete_nested_folders(
+    pool: &PgPool,
+    library_id: Uuid,
+    item_type: &str,
+) -> Result<u64, sqlx::Error> {
+    let result = sqlx::query(
+        "DELETE FROM media_items c \
+         WHERE c.library_id = $1 AND c.item_type = $2 AND c.path IS NOT NULL \
+           AND EXISTS (SELECT 1 FROM media_items p \
+                       WHERE p.library_id = $1 AND p.item_type = $2 AND p.id <> c.id \
+                         AND p.path IS NOT NULL \
+                         AND starts_with(c.path, rtrim(p.path, '/') || '/')) \
+           AND NOT EXISTS (SELECT 1 FROM media_items e \
+                           WHERE e.series_id = c.id AND e.item_type IN ('Episode', 'Audio'))",
+    )
+    .bind(library_id)
+    .bind(item_type)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected())
+}
+
 /// The paths of the items of `item_type` whose provider id `key` (`Imdb`,
 /// `Tmdb`, `Tvdb`) is `value`, in any case.
 pub async fn paths_by_external_id(
