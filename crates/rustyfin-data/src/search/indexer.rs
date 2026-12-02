@@ -148,9 +148,14 @@ pub fn people_settings() -> Settings {
         .with_filterable_attributes(PEOPLE_FILTERS)
 }
 
+/// How often a task's state is asked for while waiting on it. Meilisearch
+/// runs one task at a time, and the next one is only sent once this wait
+/// notices the last is done, so every poll's slack is the queue's too.
+const POLL: Duration = Duration::from_millis(10);
+
 async fn finish(client: &Client, task: TaskInfo, timeout: Duration) -> Result<(), String> {
     let task = task
-        .wait_for_completion(client, Some(Duration::from_millis(50)), Some(timeout))
+        .wait_for_completion(client, Some(POLL), Some(timeout))
         .await
         .map_err(|e| e.to_string())?;
     if task.is_failure() {
@@ -220,20 +225,19 @@ pub async fn swap_in(
     building: &str,
     timeout: Duration,
 ) -> Result<(), String> {
-    // The old index is dropped after the swap, so it is never given the
-    // settings: re-indexing it first (a bare index Meilisearch made searches
-    // every field) took seconds and logged Meilisearch errors for nothing.
-    if client.get_index(uid).await.is_err() {
-        let task = client
-            .create_index(uid, Some("id"))
-            .await
-            .map_err(|e| e.to_string())?;
-        finish(client, task, timeout).await?;
-    }
+    // No `uid` yet (a first build, or Meilisearch lost it): `building` is
+    // renamed to it, rather than an empty index made only so the swap has
+    // two sides (an index creation is the dearest task, ~120 ms).
+    let rename = client.get_index(uid).await.is_err();
+    let indexes = if rename {
+        (building.to_string(), uid.to_string())
+    } else {
+        (uid.to_string(), building.to_string())
+    };
     let task = client
         .swap_indexes([&SwapIndexes {
-            indexes: (uid.to_string(), building.to_string()),
-            rename: None,
+            indexes,
+            rename: rename.then_some(true),
         }])
         .await
         .map_err(|e| e.to_string())?;
@@ -242,13 +246,14 @@ pub async fn swap_in(
 
 /// Delete the index `uid` if there is one.
 pub async fn drop_index(client: &Client, uid: &str) {
+    // Asked first: deleting an index that is not there is still a task, and
+    // it waits its turn in Meilisearch's queue like any other.
+    if client.get_index(uid).await.is_err() {
+        return;
+    }
     if let Ok(task) = client.delete_index(uid).await {
         let _ = task
-            .wait_for_completion(
-                client,
-                Some(Duration::from_millis(50)),
-                Some(Duration::from_secs(60)),
-            )
+            .wait_for_completion(client, Some(POLL), Some(Duration::from_secs(60)))
             .await;
     }
 }
