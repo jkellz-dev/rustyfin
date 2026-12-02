@@ -102,6 +102,7 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
+          --shm-size=512m
       # The search tests run against a real Meilisearch (search_ranked_tests).
       meilisearch:
         image: getmeili/meilisearch:v1.57
