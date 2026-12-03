@@ -1234,7 +1234,6 @@ impl<D: Data> LibraryScanner<D> {
             _ => false,
         };
         self.spent("albums: folder, art, NFO", t);
-        let t = Instant::now();
 
         // Build track lookup from album NFO (filename → track metadata)
         let nfo_tracks = rustyfin_common::nfo::find_album_nfo(album_dir)
