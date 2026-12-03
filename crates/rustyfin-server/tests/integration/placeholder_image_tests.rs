@@ -68,10 +68,20 @@ async fn an_item_without_art_names_a_placeholder_in_its_shape() {
         } else {
             assert_eq!(got_tag, tag, "{kind}: {item}");
         }
-        assert_eq!(
-            item["ImageBlurHashes"]["Primary"][got_tag], BLURHASH,
-            "{kind}: {item}"
-        );
+        if tag.ends_with('-') {
+            // A frame or an embedded cover is the item's own picture: no
+            // blurhash, since Finamp caches art by blurhash and a shared one
+            // made every coverless album show the same cover.
+            assert!(
+                item["ImageBlurHashes"]["Primary"].get(got_tag).is_none(),
+                "{kind}: {item}"
+            );
+        } else {
+            assert_eq!(
+                item["ImageBlurHashes"]["Primary"][got_tag], BLURHASH,
+                "{kind}: {item}"
+            );
+        }
         let got = item["PrimaryImageAspectRatio"].as_f64().unwrap_or(-1.0);
         assert!((got - ratio).abs() < 1e-6, "{kind}: ratio {got}");
     }

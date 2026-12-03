@@ -946,22 +946,30 @@ pub(crate) fn ensure_primary_placeholder(dto: &mut BaseItemDto) {
     let placeholder = Placeholder::for_item_type(&dto.item_type);
     // Episodes without a thumb get a frame from the video (owner, 2026-11-14);
     // the tag follows the file, so a replaced episode gets a new frame.
-    let tag = if dto.item_type == "Episode" {
-        frame_tag(dto.id, dto.etag.as_deref())
+    let (tag, shared) = if dto.item_type == "Episode" {
+        (frame_tag(dto.id, dto.etag.as_deref()), false)
     } else if matches!(dto.item_type.as_str(), "MusicAlbum" | "Audio") {
         // Music without a cover file shows the cover embedded in its (first)
         // track, when there is one (owner, 2026-11-16). Its own tag, so
         // clients never keep the placeholder they cached under the shared one.
-        cover_tag(dto.id, dto.etag.as_deref())
+        (cover_tag(dto.id, dto.etag.as_deref()), false)
     } else {
-        placeholder.tag().to_string()
+        (placeholder.tag().to_string(), true)
     };
     tags.insert("Primary".to_string(), tag.clone());
-    dto.image_blur_hashes
-        .get_or_insert_with(HashMap::new)
-        .entry("Primary".to_string())
-        .or_default()
-        .insert(tag, Placeholder::BLURHASH.to_string());
+    // The placeholder's blurhash only for the placeholder itself. Finamp
+    // caches artwork by blurhash (for a year): every album without a cover
+    // file carried the same one, so all of them showed whichever embedded
+    // cover Finamp loaded first (owner, 2026-12-02: Altin Gun's "Alem" on
+    // Neil Young albums). A frame or embedded cover differs per item, so it
+    // has no blurhash, and clients key it by item instead.
+    if shared {
+        dto.image_blur_hashes
+            .get_or_insert_with(HashMap::new)
+            .entry("Primary".to_string())
+            .or_default()
+            .insert(tag, Placeholder::BLURHASH.to_string());
+    }
     dto.primary_image_aspect_ratio
         .get_or_insert(placeholder.aspect_ratio());
 }
