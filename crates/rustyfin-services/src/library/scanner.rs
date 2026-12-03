@@ -775,6 +775,28 @@ impl<D: Data> LibraryScanner<D> {
         }
     }
 
+    /// The album stored for `album_dir`, a folder that holds no audio, if
+    /// there is one: removed.
+    async fn remove_empty_album(&self, album_dir: &Path, artist_id: Uuid, result: &mut ScanResult) {
+        let dir = album_dir.to_string_lossy();
+        let found = self
+            .data
+            .media_items()
+            .find_folder_by_path(&dir, "MusicAlbum", Some(artist_id))
+            .await;
+        match found {
+            Ok(Some(album)) => match self.data.media_items().delete_ids(&[album.id]).await {
+                Ok(n) => {
+                    tracing::info!("Removed album '{}': its folder has no audio", album.name);
+                    result.items_removed += n;
+                }
+                Err(e) => tracing::warn!("Could not remove the empty album '{}': {e}", album.name),
+            },
+            Ok(None) => {}
+            Err(e) => tracing::warn!("Could not look for an album at {dir}: {e}"),
+        }
+    }
+
     /// One show's folder, named by a notification.
     async fn scan_one_series(&self, series_dir: &Path, library_id: Uuid, result: &mut ScanResult) {
         ScanBoard::global().add_total(library_id, 1);
@@ -1168,6 +1190,16 @@ impl<D: Data> LibraryScanner<D> {
         artist_name: &str,
         result: &mut ScanResult,
     ) -> anyhow::Result<()> {
+        // A folder with no audio is not an album (owner, 2026-12-02): what a
+        // mistagged download leaves behind (an NFO, a cover, a checksum file)
+        // showed as an empty album. One stored before goes.
+        let t = Instant::now();
+        let audio_files = collect_audio_files(album_dir).await;
+        self.spent("albums: track list", t);
+        if audio_files.is_empty() {
+            self.remove_empty_album(album_dir, artist_id, result).await;
+            return Ok(());
+        }
         let t = Instant::now();
         let album_id = self
             .find_or_create_folder(
@@ -1216,8 +1248,6 @@ impl<D: Data> LibraryScanner<D> {
                 .filter_map(|t| t.file.as_ref().map(|f| (f.clone(), t)))
                 .collect();
 
-        let audio_files = collect_audio_files(album_dir).await;
-        self.spent("albums: track list", t);
         let t = Instant::now();
 
         // An album's tracks are ingested several at once: each writes its own

@@ -22,6 +22,7 @@ mod db_error_tests;
 mod devices_tests;
 mod dto_tests;
 mod embedded_album_art_tests;
+mod empty_album_tests;
 mod episode_thumb_tests;
 mod external_subtitle_tests;
 mod extras_tests;
