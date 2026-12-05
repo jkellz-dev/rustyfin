@@ -1663,11 +1663,16 @@ pub async fn find_similar(
     sqlx::query_as::<_, MediaItemRecord>(
         r#"
         WITH source AS (
-            SELECT genres, studios, tags FROM visible_media_items WHERE id = $1
+            SELECT genres, studios, tags, owner_id FROM visible_media_items WHERE id = $1
         )
         SELECT m.*
         FROM visible_media_items m, source s
         WHERE m.id != $1
+          -- One card per title: a friend's copy merged into a title here is
+          -- a version of it (owner_id), not a title of its own; and the title
+          -- a version belongs to is not like itself.
+          AND m.owner_id IS NULL
+          AND m.id IS DISTINCT FROM s.owner_id
           AND m.item_type = $2
           AND (
             (m.genres IS NOT NULL AND s.genres IS NOT NULL AND m.genres && s.genres)
