@@ -296,6 +296,24 @@ fn default_coverart_url() -> String {
 pub struct ServerConfig {
     pub url: Option<String>,
     pub api_key: Option<String>,
+    /// A file holding the key, instead of `api_key` (a mounted secret).
+    pub api_key_file: Option<std::path::PathBuf>,
+}
+
+impl ServerConfig {
+    /// The key to call the server with: `api_key`, else `api_key_file`'s
+    /// content. An unreadable file is an error, not a silent no-key.
+    pub fn key(&self) -> anyhow::Result<Option<String>> {
+        if let Some(key) = &self.api_key {
+            return Ok(Some(key.clone()));
+        }
+        let Some(path) = &self.api_key_file else {
+            return Ok(None);
+        };
+        let key = std::fs::read_to_string(path)
+            .map_err(|e| anyhow::anyhow!("cannot read {}: {e}", path.display()))?;
+        Ok(Some(key.trim().to_string()).filter(|k| !k.is_empty()))
+    }
 }
 
 impl MetaConfig {

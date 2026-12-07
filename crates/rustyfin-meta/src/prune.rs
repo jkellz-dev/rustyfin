@@ -119,6 +119,7 @@ name = "Friend"
                 name: "Movies".into(),
                 kind: "movies".into(),
                 paths: vec!["/data/media/movies".into(), "/mnt/media/movies".into()],
+                fetch_lyrics: false,
             }]
         );
         std::fs::remove_dir_all(&dir).unwrap();

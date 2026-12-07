@@ -30,6 +30,34 @@ touches a track that already has lyrics and never overwrites a file.
   recently_checked=…, unreadable=…, errors=…`, and tells the server
   (`[server] url` and `api_key`) when it wrote anything.
 
+## New albums, as they arrive
+
+Set `fetch_lyrics = true` on a music library in `rustyfin.toml`:
+
+```toml
+[[library]]
+name = "Music"
+type = "music"
+paths = ["/music"]
+fetch_lyrics = true
+```
+
+and run `rustyfin lyrics-watch` beside the server, where the music is
+writable. Every five minutes (`--interval`, in seconds) it reads
+`rustyfin.toml` (`--server-config`, `/app/rustyfin.toml` by default) and the
+server's database, takes the albums stored in those libraries since it last
+looked, and fetches their missing lyrics as `rustyfin lyrics` does. When it
+wrote any, it tells the server (`[server] url`, and `api_key` or
+`api_key_file`), which reads them on the rescan that follows. Each album ends
+with a line of the same counts as `Done:`.
+
+- It keeps how far it got in `--state` (`.rustyfin/lyrics-watch` in its
+  working folder). With none yet, it starts `--catch-up-hours` back (24).
+- It only looks at new albums. Tracks added later to an album it has already
+  seen, and the albums from before it started, are `rustyfin lyrics`'
+  job.
+- A linked server's albums are not on this disk, so it skips them.
+
 Settings in `rustyfin-meta.toml`:
 
 ```toml

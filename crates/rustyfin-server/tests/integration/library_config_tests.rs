@@ -21,6 +21,7 @@ fn entry(name: &str, kind: &str, paths: &[&str]) -> ConfiguredLibrary {
         name: name.into(),
         kind: kind.into(),
         paths: paths.iter().map(|p| p.to_string()).collect(),
+        fetch_lyrics: false,
     }
 }
 

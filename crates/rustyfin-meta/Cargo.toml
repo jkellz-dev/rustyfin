@@ -12,6 +12,7 @@ path = "src/main.rs"
 rustyfin-common.workspace = true
 rustyfin-data.workspace = true
 rustyfin-services.workspace = true
+chrono.workspace = true
 clap.workspace = true
 tokio.workspace = true
 serde.workspace = true

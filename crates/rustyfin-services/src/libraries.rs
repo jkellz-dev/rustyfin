@@ -64,6 +64,10 @@ pub struct ConfiguredLibrary {
     pub kind: String,
     /// Its folders.
     pub paths: Vec<String>,
+    /// A music library's new albums get lyrics from LRCLIB, fetched by the
+    /// metadata CLI's `lyrics-watch` (docs/lyrics.md). Off unless set.
+    #[serde(default)]
+    pub fetch_lyrics: bool,
 }
 
 /// What [`Libraries::apply_config`] did.

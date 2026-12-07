@@ -233,7 +233,15 @@ paths = ["/data/media/movies", "/mnt/media/movies"]
 name = "TV Shows"
 type = "tvshows"
 paths = ["/data/media/tv"]
+
+[[library]]
+name = "Music"
+type = "music"
+paths = ["/data/media/music"]
+fetch_lyrics = true       # new albums get lyrics from LRCLIB (docs/lyrics.md)
 ```
+
+`fetch_lyrics` (music only, off by default) is read by `rustyfin lyrics-watch`, not by the server.
 
 Once any `[[library]]` is set, libraries are changed only here: the admin page offers no add, edit or delete, and
 Jellyfin apps' library-changing requests answer 409. A library in the database that is no longer here stays, with its

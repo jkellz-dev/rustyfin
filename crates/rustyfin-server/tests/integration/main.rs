@@ -56,6 +56,7 @@ mod list_fields_tests;
 mod list_item_shape_tests;
 mod live_scan_fixes_tests;
 mod lyrics_segments_tests;
+mod lyrics_watch_tests;
 mod media_routes_tests;
 mod media_webhook_tests;
 mod metrics_tests;

@@ -905,6 +905,28 @@ pub async fn delete_nested_folders(
     Ok(result.rows_affected())
 }
 
+/// The albums of `libraries` stored after `since`, oldest first, at most
+/// `limit`: their folder and when they were stored. A linked server's albums
+/// are not on this disk, so only this server's (`link_id IS NULL`).
+pub async fn albums_added_since(
+    pool: &PgPool,
+    libraries: &[Uuid],
+    since: DateTime<Utc>,
+    limit: i64,
+) -> Result<Vec<(String, DateTime<Utc>)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT path, date_created FROM media_items \
+         WHERE item_type = 'MusicAlbum' AND library_id = ANY($1) \
+           AND date_created > $2 AND path IS NOT NULL AND link_id IS NULL \
+         ORDER BY date_created, id LIMIT $3",
+    )
+    .bind(libraries)
+    .bind(since)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+}
+
 /// The paths of the items of `item_type` whose provider id `key` (`Imdb`,
 /// `Tmdb`, `Tvdb`) is `value`, in any case.
 pub async fn paths_by_external_id(

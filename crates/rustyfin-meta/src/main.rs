@@ -4,6 +4,7 @@
 //! media). Subcommands fetch artwork ([`artwork`], [`album_art`]) and
 //! lyrics ([`lyrics`]) for what the server scanned, write them next to the
 //! files, and remember what was not found ([`fetch`], [`scan`],
+//! [`lyrics_watch`] keeps doing it for new albums,
 //! [`config`]). [`prune`] removes from the database the libraries the
 //! server's config no longer sets.
 
@@ -12,6 +13,7 @@ mod artwork;
 mod config;
 mod fetch;
 mod lyrics;
+mod lyrics_watch;
 mod prune;
 mod scan;
 
@@ -86,6 +88,23 @@ enum Command {
     Lyrics {
         /// A music library, artist or album folder.
         path: PathBuf,
+    },
+    /// Keep fetching lyrics for the new albums of the music libraries set to
+    /// fetch_lyrics = true in the server's rustyfin.toml, every --interval
+    /// seconds, and tell the server what it wrote. Runs until stopped.
+    LyricsWatch {
+        /// The server's config file (its [database] and [[library]]).
+        #[arg(long, default_value = "/app/rustyfin.toml")]
+        server_config: PathBuf,
+        /// Where it keeps how far it got.
+        #[arg(long, default_value = ".rustyfin/lyrics-watch")]
+        state: PathBuf,
+        /// Seconds between looks.
+        #[arg(long, default_value_t = 300)]
+        interval: u64,
+        /// With no state yet, look this many hours back.
+        #[arg(long, default_value_t = 24)]
+        catch_up_hours: i64,
     },
     /// Remove from the database the libraries rustyfin.toml does not set
     /// ([[library]]), with their titles and everyone's watched history of
@@ -257,6 +276,26 @@ async fn main() -> anyhow::Result<()> {
             {
                 tracing::warn!("Failed to notify server: {e}");
             }
+        }
+        Command::LyricsWatch {
+            server_config,
+            state,
+            interval,
+            catch_up_hours,
+        } => {
+            let key = config.server.key()?;
+            let notify = config.server.url.as_deref().zip(key.as_deref());
+            lyrics_watch::run(
+                &lyrics_watch::WatchOpts {
+                    server_config: &server_config,
+                    state: &state,
+                    interval: std::time::Duration::from_secs(interval.max(30)),
+                    catch_up: chrono::Duration::hours(catch_up_hours.max(0)),
+                    notify,
+                },
+                &opts,
+            )
+            .await?;
         }
         Command::Prune { server_config, yes } => {
             prune::run(&server_config, yes && !cli.dry_run).await?;
