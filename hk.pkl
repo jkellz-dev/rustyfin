@@ -20,7 +20,11 @@ local linters = new Mapping {
     ["shellcheck"] = Builtins.shellcheck
     ["shellharden"] = Builtins.shellharden
     ["shfmt"] = Builtins.shfmt
-    ["yamlfmt"] = Builtins.yamlfmt
+    // bd owns .beads/config.yaml and rewrites it in its own indentation on
+    // every `bd config set`, so formatting it here would be undone each time.
+    ["yamlfmt"] = (Builtins.yamlfmt) {
+        exclude = List(".beads/config.yaml")
+    }
     // Security audit of the GitHub Actions workflows.
     ["zizmor"] = Builtins.zizmor
 }
