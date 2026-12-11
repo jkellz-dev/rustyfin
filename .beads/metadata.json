@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "server",
+  "dolt_database": "rustyfin",
+  "project_id": "b82cedb4-9cc6-4501-8437-15b88b4d04d6"
+}
