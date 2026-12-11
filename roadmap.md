@@ -1,5 +1,8 @@
 # Rustyfin Roadmap
 
+Open work is tracked in beads (`bd ready`, `bd list --label roadmap`). Each unchecked item below names its
+bead; close the bead when the work is done. This file stays as the design notes and the record of what shipped.
+
 ## Design Boundaries
 
 These are **not** on the roadmap — they are intentional exclusions:
@@ -134,7 +137,7 @@ Systematic pass to enforce admin-only access where needed, aligned with Jellyfin
 
 - [x] `GET /Sessions` filtered view — non-admin users see only their own active sessions
 - [x] `POST /Users/{userId}/Policy` — verified already uses `AdminUser`
-- [ ] Consider read-only vs read-write admin distinction (not needed now, note for future)
+- [ ] `rustyfin-xrl` Consider read-only vs read-write admin distinction (not needed now, note for future)
 
 ---
 
@@ -159,6 +162,8 @@ ffmpeg HLS output, device profiles, subtitle delivery, throttling, seek support.
 
 ### 8c. ffmpeg HLS Output [DONE]
 
+Open items here are tracked under the beads epic `rustyfin-chb`.
+
 - [x] ffmpeg command builder — input file → HLS segments + master playlist
 - [x] Quality tiers with bitrate targets
 - [x] Hardware acceleration support (VAAPI, NVENC, QSV) — configurable via `rustyfin.toml`
@@ -168,9 +173,9 @@ ffmpeg HLS output, device profiles, subtitle delivery, throttling, seek support.
       does, so players show the film's timeline and seek anywhere; segment times are fixed before ffmpeg runs (6 s marks
       with forced keyframes for encodes, the source's keyframes for copied video) so a restarted run cuts at the same
       places; ffmpeg starts at the resume point's segment and restarts for a segment it will not reach
-- [ ] Copied HEVC (fMP4) segments merged to ~6 s: today one segment per keyframe, because ffmpeg's HLS muxer, the only
-      fMP4 writer, cannot be told where to cut
-- [ ] Keep keyframe scans across restarts (in memory today; a scan reads the whole file)
+- [ ] `rustyfin-chb.1` Copied HEVC (fMP4) segments merged to ~6 s: today one segment per keyframe, because ffmpeg's HLS
+      muxer, the only fMP4 writer, cannot be told where to cut
+- [ ] `rustyfin-chb.2` Keep keyframe scans across restarts (in memory today; a scan reads the whole file)
 - [x] Process throttling (SIGSTOP/SIGCONT when encoding too far ahead of playback)
 
 ### 8d. Subtitle Delivery [DONE]
@@ -189,6 +194,8 @@ ffmpeg HLS output, device profiles, subtitle delivery, throttling, seek support.
 
 ### 8f. Video Stream Copy (owner, 2026-11-17)
 
+Open items here are tracked under the beads epic `rustyfin-3la`.
+
 A file that fails direct play only for its audio (EAC3, DTS, TrueHD) or its container (MKV) used to have its picture
 encoded again with libx264 (2–4 cores per 1080p stream). Now its H.264 is copied into the HLS segments and only the
 audio is converted, as Jellyfin does.
@@ -205,10 +212,10 @@ audio is converted, as Jellyfin does.
 - [x] HDR HEVC (HDR10, HLG) copied only to a client whose profile's `CodecProfiles` list that `VideoRangeType`
       (passed on as Jellyfin's `hevc-rangetype`); others get an H.264 encode
 - [x] The admin web player lists HEVC first when the browser decodes it
-- [ ] Tone-mapping HDR to SDR for the H.264 encode (today HDR encodes to H.264 keep their PQ/HLG values and look
-      washed out)
-- [ ] Check HEVC copy in Safari (macOS, iOS) and on Apple TV: the sandbox has Chrome only
-- [ ] A third `mise run bench -- --streams` mode for a copied stream (audio-only conversion)
+- [ ] `rustyfin-3la.1` Tone-mapping HDR to SDR for the H.264 encode (today HDR encodes to H.264 keep their PQ/HLG values
+      and look washed out)
+- [ ] `rustyfin-3la.2` Check HEVC copy in Safari (macOS, iOS) and on Apple TV: the sandbox has Chrome only
+- [ ] `rustyfin-3la.3` A third `mise run bench -- --streams` mode for a copied stream (audio-only conversion)
 
 ---
 
@@ -248,10 +255,12 @@ Stubs replaced with real implementations for discovery, navigation, and media ma
 
 ### 9f. Image Processing [DONE]
 
+Open items here are tracked under the beads epic `rustyfin-y7w`.
+
 - [x] Image resizing (`?maxWidth=300&quality=90&format=webp` query params)
 - [x] `fast_image_resize` (SIMD Lanczos3) + SHA256-keyed disk cache
-- [ ] Trickplay / BIF file generation — deferred
-- [ ] Chapter image extraction — deferred
+- [ ] `rustyfin-y7w.1` Trickplay / BIF file generation — deferred
+- [ ] `rustyfin-y7w.2` Chapter image extraction — deferred
 
 ---
 
@@ -561,7 +570,7 @@ low-priority admin features.
 
 - [x] Verify response shapes match Jellyfin exactly (field names, nullability, default values) — BaseItemDto +
       SessionInfoDto aligned
-- [ ] Test with each major client end-to-end: Jellyfin Web, Infuse, Swiftfin, Jellyfin Media Player
+- [ ] `rustyfin-zp0` Test with each major client end-to-end: Jellyfin Web, Infuse, Swiftfin, Jellyfin Media Player
 - [x] Meilisearch live test (`crates/rustyfin-search/tests/meili_live.rs`, `#[ignore]`, needs MEILI_URL/MEILI_KEY);
       cluster deploys it as a pod sidecar with capped indexing memory/threads
 - [x] Document every remaining 404 that clients hit — prioritize by frequency (`docs/client-requests.md`)
@@ -936,10 +945,11 @@ Port the most relevant unit tests from Jellyfin's domain test projects. These te
       routes over a small and a larger library and fails if any grows. Seven did, now fixed: next up (2 per series),
       resume and playlist items (1 per item), artists (2 per artist), a show's episodes (1 per season), years (1 per
       year) and a collection's fallback poster (2 per film)
-- [ ] Later, once core functionality is in place (owner, 2026-11-14: "get core functionality in place before we
-      truly start optimizing"): benchmark the requests clients make most (home, library grid, item detail, resume,
-      search) in the sandbox: p50/p95 and queries per request. If the numbers call for it, prototype an in-memory
-      catalog (files authoritative, memory the index, Postgres only for user state) behind the same API and compare
+- [ ] `rustyfin-s65` Later, once core functionality is in place (owner, 2026-11-14: "get core functionality in place
+      before we truly start optimizing"): benchmark the requests clients make most (home, library grid, item detail,
+      resume, search) in the sandbox: p50/p95 and queries per request. If the numbers call for it, prototype an
+      in-memory catalog (files authoritative, memory the index, Postgres only for user state) behind the same API and
+      compare
 
 ### 11e. Security Review
 
@@ -1041,6 +1051,8 @@ Stubs re-evaluated for real implementation to support major Jellyfin clients (We
 
 ### 11h. Hurl Parity Suite
 
+Open items here are tracked under the beads epic `rustyfin-oa9`.
+
 Black-box tests that send the same requests to a real Jellyfin and to Rustyfin and compare the answers. The Rust
 tests check Rustyfin against what we believe Jellyfin does; this suite checks it against Jellyfin itself.
 
@@ -1062,14 +1074,14 @@ tests check Rustyfin against what we believe Jellyfin does; this suite checks it
       controllers) and ask every route a client may read (2026-11-22, after Finamp's `/Items/{id}/File` was found
       missing): instant mixes, per-type Similar, name items, item fields, universal audio, bitrate test and the rest
       landed the same day
-- [ ] The remaining routes, per the owner's 2026-11-22 decision: read-only server settings filled from
+- [ ] `rustyfin-oa9.1` The remaining routes, per the owner's 2026-11-22 decision: read-only server settings filled from
       `rustyfin.toml` (writes refused), playlist sharing, `Sessions/{id}/Viewing`, `LiveStreams/Open`/`Close`
       (nothing to open), the old `/PlayingItems` reports. Not served on purpose: the folder browser
       (`/Environment/*`), the metadata editor routes, QuickConnect, remote control of other sessions, backups, client
       logs (15g). SyncPlay stays 15b
-- [ ] Cover the routes real clients call first (the 11a client-compatibility list), then the rest of the router.
-      Plezy's are covered (`cases/plezy.hurl`, from its request log, 2026-11-16); the other clients need a request
-      log each (`docs/client-requests.md`)
+- [ ] `rustyfin-oa9.2` Cover the routes real clients call first (the 11a client-compatibility list), then the rest of
+      the router. Plezy's are covered (`cases/plezy.hurl`, from its request log, 2026-11-16); the other clients need a
+      request log each (`docs/client-requests.md`)
 - [x] Capture Jellyfin's responses as recorded fixtures so the suite can also run offline against Rustyfin alone:
       the cases are the fixtures (Jellyfin's shapes as asserts), and CI runs them with no Jellyfin
 - [x] Run in CI on a schedule (nightly) rather than every push; report the parity gaps it finds back into 11a
@@ -1205,9 +1217,10 @@ validation, and polish needed for daily use.
       (`media_route.rs`), so back/forward, reload and bookmarks work; breadcrumbs come from the item's ancestors
 - [x] Search filters (scope by type: movies, series, music, episodes): films, shows, episodes, albums, artists, tracks;
       in the address
-- [ ] TV and music collections (deferred 2026-11-16): only a movie NFO's `<set>` creates collections today.
-      Add `collections = ["..."]` to a title's `.rustyfin.toml` (scan creates and fills them), then a media-browser
-      action to create a collection and add shows or albums. Plezy lists collections server-wide, as Jellyfin does.
+- [ ] `rustyfin-at6` TV and music collections (deferred 2026-11-16): only a movie NFO's `<set>` creates collections
+      today. Add `collections = ["..."]` to a title's `.rustyfin.toml` (scan creates and fills them), then a
+      media-browser action to create a collection and add shows or albums. Plezy lists collections server-wide, as
+      Jellyfin does.
 
 ### 12e. User Management Polish
 
@@ -1253,7 +1266,7 @@ The admin must be usable from a phone.
 - [x] Forms and dialogs fit the screen (full-screen dialogs on phones, the right input types and keyboards)
 - [x] Media grids and title pages reflow to two columns; posters lazy-load
 - [x] Dashboard charts and stats readable at phone width
-- [ ] Tested at 360, 390 and 768 px widths (browser device emulation) and on a real phone
+- [ ] `rustyfin-40c` Tested at 360, 390 and 768 px widths (browser device emulation) and on a real phone
 
 ---
 
@@ -1319,12 +1332,14 @@ Comprehensive docs, a design book for consistent branding, and a public project 
 
 ### 14a. Design Book
 
-- [ ] Logo and wordmark (Rustyfin identity — colors, typography, icon)
-- [ ] Color palette (primary, secondary, accent, dark/light variants)
-- [ ] Typography choices (headings, body, monospace for code/config)
-- [ ] Tone and voice guidelines (documentation writing style)
-- [ ] Component patterns (buttons, cards, alerts — shared across admin UI and website)
-- [ ] Favicon, social preview image (Open Graph), README badge
+Open items here are tracked under the beads epic `rustyfin-6ky`.
+
+- [ ] `rustyfin-6ky.1` Logo and wordmark (Rustyfin identity — colors, typography, icon)
+- [ ] `rustyfin-6ky.2` Color palette (primary, secondary, accent, dark/light variants)
+- [ ] `rustyfin-6ky.3` Typography choices (headings, body, monospace for code/config)
+- [ ] `rustyfin-6ky.4` Tone and voice guidelines (documentation writing style)
+- [ ] `rustyfin-6ky.5` Component patterns (buttons, cards, alerts — shared across admin UI and website)
+- [ ] `rustyfin-6ky.6` Favicon, social preview image (Open Graph), README badge
 
 ### 14b. Project Documentation
 
@@ -1335,24 +1350,28 @@ Comprehensive docs, a design book for consistent branding, and a public project 
       crates
 - [x] API compatibility guide (which Jellyfin endpoints are supported, stubs vs real): `docs/api-compatibility.md`
 - [x] Deployment guide (Docker, systemd, reverse proxy setup with Caddy/nginx/Traefik): `docs/deployment.md`
-- [ ] Client compatibility matrix (tested clients, known issues per client)
+- [ ] `rustyfin-bor` Client compatibility matrix (tested clients, known issues per client)
 - [x] Migration guide from Jellyfin (what transfers, what doesn't): `docs/migrating-from-jellyfin.md`
 - [x] Contributing guide (dev setup, project structure, PR conventions): `docs/contributing.md`
 
 ### 14c. Website
 
+Open items here are tracked under the beads epic `rustyfin-56k`.
+
 - [x] Choose static site generator (Zola preferred, evaluate alternatives): Zola, repo `rustyfin.org`
-- [ ] Site structure: landing page, docs, roadmap, changelog
+- [ ] `rustyfin-56k.1` Site structure: landing page, docs, roadmap, changelog
 - [x] Hosting on GitHub Pages or Cloudflare Pages (CI-driven deploy): Cloudflare, deployed from `main`
-- [ ] Apply design book branding to site theme
-- [ ] Docs integration (either in-repo markdown rendered by site generator, or separate docs site)
-- [ ] Changelog / release notes page (auto-generated or manually curated)
+- [ ] `rustyfin-56k.2` Apply design book branding to site theme
+- [ ] `rustyfin-56k.3` Docs integration (either in-repo markdown rendered by site generator, or separate docs site)
+- [ ] `rustyfin-56k.4` Changelog / release notes page (auto-generated or manually curated)
 
 ### 14d. In-Repo Documentation
 
-- [ ] README overhaul (align with design book, badges, quick start): a plain `README.md` with the quick start is in;
-      branding and badges wait for the design book (14a)
-- [ ] CHANGELOG.md (retroactive for major milestones, ongoing for releases)
+Open items here are tracked under the beads epic `rustyfin-d1k`.
+
+- [ ] `rustyfin-d1k.1` README overhaul (align with design book, badges, quick start): a plain `README.md` with the quick
+      start is in; branding and badges wait for the design book (14a)
+- [ ] `rustyfin-d1k.2` CHANGELOG.md (retroactive for major milestones, ongoing for releases)
 - [x] Crate-level `//!` doc comments for each crate in the workspace (and the admin)
 - [x] Inline doc comments for public API surfaces (models, repos, auth extractors): every top-level public item in
       `rustyfin-models`, `rustyfin-db/src/repo` and `rustyfin-auth`
@@ -1363,17 +1382,23 @@ Comprehensive docs, a design book for consistent branding, and a public project 
 
 ### 15a. DLNA
 
-- [ ] UPnP device discovery (SSDP)
-- [ ] DLNA media server profile
-- [ ] Streaming to smart TVs and DLNA renderers
+Open items here are tracked under the beads epic `rustyfin-7hp`.
+
+- [ ] `rustyfin-7hp.1` UPnP device discovery (SSDP)
+- [ ] `rustyfin-7hp.2` DLNA media server profile
+- [ ] `rustyfin-7hp.3` Streaming to smart TVs and DLNA renderers
 
 ### 15b. Sync Play
 
-- [ ] Synchronized playback across multiple clients
-- [ ] Session group management (create/join/leave)
-- [ ] Playback state synchronization (play, pause, seek broadcast)
+Open items here are tracked under the beads epic `rustyfin-5g6`.
+
+- [ ] `rustyfin-5g6.1` Synchronized playback across multiple clients
+- [ ] `rustyfin-5g6.2` Session group management (create/join/leave)
+- [ ] `rustyfin-5g6.3` Playback state synchronization (play, pause, seek broadcast)
 
 ### 15g. Debug Layers and Client Logs (owner, 2026-11-22) — to discuss before any work
+
+Open items here are tracked under the beads epic `rustyfin-duw`.
 
 Owner, on Jellyfin's `POST /ClientLog/Document`: "I don't want that as part of rustyfin server. That can be a separate
 debug module if we want it later. In fact we should think about treating whole parts of the api as separate layers for
@@ -1382,23 +1407,28 @@ debugging purposes."
 Today a client that uploads its log gets 404 (the route is not served), and Rustyfin's own diagnostics (request log,
 Prometheus metrics, the admin's health page) live inside the server.
 
-- [ ] Decide what a "debug layer" is: a separate binary or sidecar in front of the server, an optional crate the
-      server is built with, or a router layer switched on in `rustyfin.toml`; and which parts of the API belong in one
-      (client log upload, request logging, the parity probes, traffic capture for client-compatibility work)
-- [ ] Client logs: accept `POST /ClientLog/Document` in that layer, where the logs go (a folder, the server log, a
-      size limit and retention), and who may upload
-- [ ] Whatever the shape, the media server itself gains no debug routes (owner)
+- [ ] `rustyfin-duw.1` Decide what a "debug layer" is: a separate binary or sidecar in front of the server, an optional
+      crate the server is built with, or a router layer switched on in `rustyfin.toml`; and which parts of the API
+      belong in one (client log upload, request logging, the parity probes, traffic capture for client-compatibility
+      work)
+- [ ] `rustyfin-duw.2` Client logs: accept `POST /ClientLog/Document` in that layer, where the logs go (a folder, the
+      server log, a size limit and retention), and who may upload
+- [ ] `rustyfin-duw.3` Whatever the shape, the media server itself gains no debug routes (owner)
 
 ### 15c. Outbound Webhooks
 
-- [ ] Webhook delivery for events (item added, playback started, scan complete)
-- [ ] Configurable webhook URLs in `rustyfin.toml`
+Open items here are tracked under the beads epic `rustyfin-q2a`.
+
+- [ ] `rustyfin-q2a.1` Webhook delivery for events (item added, playback started, scan complete)
+- [ ] `rustyfin-q2a.2` Configurable webhook URLs in `rustyfin.toml`
 
 ### 15d. Parental Controls
 
-- [ ] `max_parental_rating` per user policy
-- [ ] Filter items exceeding user's rating in all query endpoints
-- [ ] Block playback of restricted items
+Open items here are tracked under the beads epic `rustyfin-5zp`.
+
+- [ ] `rustyfin-5zp.1` `max_parental_rating` per user policy
+- [ ] `rustyfin-5zp.2` Filter items exceeding user's rating in all query endpoints
+- [ ] `rustyfin-5zp.3` Block playback of restricted items
 
 ### 15e. Lyrics
 
@@ -1408,19 +1438,23 @@ server never writes to the media filesystem (Design Boundaries).
 
 ### 15f. Custom Theming
 
+Open items here are tracked under the beads epic `rustyfin-3ub`.
+
 Theming is file-based config (not DB), consistent with the config boundary. Themes are defined as YAML files with
 structured keys, compiled to CSS at startup and served via `/Branding/Css`.
 
-- [ ] `theme_path` in `rustyfin.toml` — path to a YAML theme file
-- [ ] `login_disclaimer` in `rustyfin.toml` — text shown on client login screens
-- [ ] YAML schema with explicit knobs: `colors.primary`, `colors.background`, `colors.surface`, `colors.text`,
-      `colors.accent`, `typography.font_family`, `typography.heading_font`, `borders.radius`, `spacing.card_gap`, etc.
-- [ ] Compile YAML theme to CSS custom properties at startup
-- [ ] `GET /Branding/Css` serves the compiled CSS (works with Jellyfin web client out of the box)
-- [ ] `GET /Branding/Configuration` populates `login_disclaimer` from config
-- [ ] Apply same compiled CSS to Sycamore admin UI (inject via `<style>` tag at runtime)
-- [ ] Bundled example theme files shipped in repo (`themes/dark.yaml`, `themes/oled.yaml`, `themes/light.yaml`)
-- [ ] Theme file validation on startup (warn on unknown keys, error on invalid values)
+- [ ] `rustyfin-3ub.1` `theme_path` in `rustyfin.toml` — path to a YAML theme file
+- [ ] `rustyfin-3ub.2` `login_disclaimer` in `rustyfin.toml` — text shown on client login screens
+- [ ] `rustyfin-3ub.3` YAML schema with explicit knobs: `colors.primary`, `colors.background`, `colors.surface`,
+      `colors.text`, `colors.accent`, `typography.font_family`, `typography.heading_font`, `borders.radius`,
+      `spacing.card_gap`, etc.
+- [ ] `rustyfin-3ub.4` Compile YAML theme to CSS custom properties at startup
+- [ ] `rustyfin-3ub.5` `GET /Branding/Css` serves the compiled CSS (works with Jellyfin web client out of the box)
+- [ ] `rustyfin-3ub.6` `GET /Branding/Configuration` populates `login_disclaimer` from config
+- [ ] `rustyfin-3ub.7` Apply same compiled CSS to Sycamore admin UI (inject via `<style>` tag at runtime)
+- [ ] `rustyfin-3ub.8` Bundled example theme files shipped in repo (`themes/dark.yaml`, `themes/oled.yaml`,
+      `themes/light.yaml`)
+- [ ] `rustyfin-3ub.9` Theme file validation on startup (warn on unknown keys, error on invalid values)
 
 ---
 
@@ -1430,15 +1464,21 @@ Watch from a friend's Rustyfin as well as your own. Roadmap only: nothing here s
 
 ### 16a. A friend's server beside yours (no new server code expected)
 
+Open items here are tracked under the beads epic `rustyfin-bqz`.
+
 The friend shares their Rustyfin node with your tailnet (Tailscale node sharing). Their forward-auth proxy then
 sees your own Tailscale login, and you add their server as a second server in your client (Plezy and other Jellyfin
 clients support several servers). Browsing, playback, transcoding and watched state all stay on their server.
 
-- [ ] Check that forward auth signs in a shared-in tailnet user (the identity headers carry the visitor's login) and
-      creates the account on their first `AuthenticateByName`; decide which libraries a new remote user sees by default
-- [ ] Operator guide in `docs/`: sharing the node, ACLs, what the friend's admin controls, adding the server in Plezy
+- [ ] `rustyfin-bqz.1` Check that forward auth signs in a shared-in tailnet user (the identity headers carry the
+      visitor's login) and creates the account on their first `AuthenticateByName`; decide which libraries a new remote
+      user sees by default
+- [ ] `rustyfin-bqz.2` Operator guide in `docs/`: sharing the node, ACLs, what the friend's admin controls, adding the
+      server in Plezy
 
 ### 16b. Merged libraries across servers (owner, 2026-11-18)
+
+Open items here are tracked under the beads epic `rustyfin-t88`.
 
 One library view over several servers: your Movies and a friend's Movies show as one Movies. The friend may run
 current Jellyfin or Rustyfin. Both work through the Jellyfin API, and Rustyfin-to-Rustyfin links get a faster, cheaper
@@ -1460,11 +1500,13 @@ Design, settled before any code:
 - **Which server is which.** The *home* server (Rustyfin) is the one your clients talk to. A *linked* server is a
   friend's Jellyfin or Rustyfin that shares some of its libraries with your home server. Clients only ever talk to the
   home server; they never need to reach or sign in to the linked one.
+
 - **How the servers authenticate.**
   - **Jellyfin:** the friend creates a user for the link, with access to only the libraries they share, and the home
     server signs in as it (`AuthenticateByName`) and keeps that token. A Jellyfin API key is not used: it carries full
     admin rights. Jellyswarrm's per-user credential vault is not needed either, since one link account serves all home
     users.
+
   - **Rustyfin:** forward auth, as for people. The request reaches the friend's Rustyfin with an identity from
     their proxy, and that identity is an ordinary user: the same one that signs in directly, not a hidden or special
     account. The friend's admin turns on **may link** for that user (off by default); what it syncs is what that user
@@ -1480,6 +1522,7 @@ Design, settled before any code:
       headers. Rustyfin only fetches tokens, never checks them.
 
     Users stay per server: the friend sees the linking user's session, never your users' identities.
+
 - **The catalogue is mirrored, not fetched live.** This replaces the earlier "fetched live and cached briefly" plan.
   The home server keeps the shared items
   (ids, provider ids, names, sort fields, a summary of each stream) in Postgres. Merging, filters, sorting, search,
@@ -1492,10 +1535,12 @@ Design, settled before any code:
     disconnected.
   - **Rustyfin (the optimized path):** a change feed with a cursor and removals (`/Link/Catalog?since=`), so one call
     per sync carries only what changed, with stream summaries included.
+
 - **Same film or not.** Copies are matched only by provider id: TMDB, IMDb or TVDB for films and series, and the
   series' provider id plus season and episode numbers for episodes. Titles and years are never used, because a wrong
   merge hides a film. Jellyswarrm uses the same conservative rule (`media/identity.rs`). A copy that does not match
   stays a separate item. Copies on the same server stay as they are today (`Version` rows).
+
 - **Best copy by default.** All copies, local and linked, are ranked by quality. In order:
   - resolution;
   - dynamic range (Dolby Vision, then HDR10+, then HDR10/HLG, then SDR);
@@ -1505,11 +1550,13 @@ Design, settled before any code:
 
   The best copy is listed first in `MediaSources`, so every client plays it unless the user picks another. Copies
   whose server is unreachable are left out. (Jellyswarrm picks by a fixed server priority instead.)
+
 - **Playback goes through the home server.** For direct play, the home server relays the linked server's byte ranges
   (the client only knows the home server). For a transcode, the home server passes `PlaybackInfo` and the HLS
   playlist/segments through to the linked server, which transcodes where the file is. These are the standard Jellyfin
   routes, so Jellyfin and Rustyfin servers are relayed the same way. A later option is to send
   clients that can reach the linked server straight to it (Jellyswarrm's "redirect" mode).
+
 - **Your watched state stays on your server.** A merged item has one home id, so watched state, resume position and
   favourites are the user's own whichever copy played. Nothing is written back to the friend's server.
 
@@ -1521,7 +1568,7 @@ Design, settled before any code:
       and the best one plays when no `MediaSourceId` is named; on a tie the film's own file stays first
 - [x] Preference "prefer a copy that plays without transcoding": a server setting in `rustyfin.toml`
       (`prefer_direct_play`, off by default) rather than per user, as configuration lives in the file
-- [ ] Admin player and version menu labels show the ranking inputs ("2160p HDR10 · TrueHD 7.1")
+- [ ] `rustyfin-t88.1` Admin player and version menu labels show the ranking inputs ("2160p HDR10 · TrueHD 7.1")
 
 #### 16b.2 Jellyfin links (any current Jellyfin server)
 
@@ -1559,16 +1606,17 @@ Design, settled before any code:
 - [x] The admin sets **May link** on the user's page (Allow linking / Stop linking)
 - [x] The identity from a Tailscale app capability (`Tailscale-App-Capabilities`) for tagged nodes, which carry no
       user login (`[auth.forward_auth] app_capability`)
-- [ ] Checked across tailnets (a node shared in from another tailnet) and through the Kubernetes operator's ingress
+- [ ] `rustyfin-t88.2` Checked across tailnets (a node shared in from another tailnet) and through the Kubernetes
+      operator's ingress
 - [x] `GET /api/v1/catalog?since=<cursor>`: items changed since a cursor (ids, type, library) and removals, paged; the
       cursor is a Postgres snapshot, so a late-committing transaction is never missed; details come from `/Items?Ids=`
-- [ ] The change feed benchmarked at 250k items; old `media_removals` rows pruned (a cursor older than the oldest kept
-      removal then means a full sync)
-- [ ] Images, item details, chapters and subtitles for shared items through the link
-- [ ] Streams for shared items through the link: byte ranges (direct play) and `PlaybackInfo` plus HLS (transcodes on
-      this server); only items in shared libraries, read-only
-- [ ] Sessions from a link show in the friend's dashboard as the linking user and count against their transcode
-      limit
+- [ ] `rustyfin-t88.3` The change feed benchmarked at 250k items; old `media_removals` rows pruned (a cursor older than
+      the oldest kept removal then means a full sync)
+- [ ] `rustyfin-t88.4` Images, item details, chapters and subtitles for shared items through the link
+- [ ] `rustyfin-t88.5` Streams for shared items through the link: byte ranges (direct play) and `PlaybackInfo` plus HLS
+      (transcodes on this server); only items in shared libraries, read-only
+- [ ] `rustyfin-t88.6` Sessions from a link show in the friend's dashboard as the linking user and count against their
+      transcode limit
 
 #### 16b.3 The home side: following a linked server
 
@@ -1576,8 +1624,8 @@ Design, settled before any code:
       password (or `password_file`), and which of the friend's libraries map to which local library
 - [x] Outbound identity for `rustyfin` links: none (Tailscale) or an OAuth 2.0 client-credentials token fetched from
       the issuer in `[link.oidc]` (client id, `client_secret_file`), refreshed before it expires
-- [ ] The kind can be detected (`/System/Info/Public` names the product), so a friend who moves from Jellyfin to
-      Rustyfin can switch to the faster sync without re-mapping
+- [ ] `rustyfin-t88.7` The kind can be detected (`/System/Info/Public` names the product), so a friend who moves from
+      Jellyfin to Rustyfin can switch to the faster sync without re-mapping
 - [x] A linked copy is a `media_items` row with `link_id`, `remote_id` and `remote_etag` and no path (changed from
       separate tables, 2026-11-18: every browse route, count, search and watched state then works on linked films
       with no new code, and the scan's pruning never touches rows without paths). Ids are local UUIDs.
@@ -1601,8 +1649,8 @@ Design, settled before any code:
       server has none of that id, and the ones with no TMDB id by their films. This server's names and its own films'
       NFO collections win; a scan keeps what the link brought. Not yet for Rustyfin links (their films carry no
       collection id).
-- [ ] An item matched to several items on one server, or carrying conflicting provider ids, is never merged; it is
-      listed in an admin "conflicts" view
+- [ ] `rustyfin-t88.8` An item matched to several items on one server, or carrying conflicting provider ids, is never
+      merged; it is listed in an admin "conflicts" view
 - [x] Series and seasons merge too, so one show lists episodes from both servers, each episode with its copies
 - [x] Libraries merge by explicit mapping in the link config (e.g. the friend's "Films" into local "Movies"), or by
       matching type and name when unmapped; per-user library access applies to merged libraries. Done as
@@ -1611,11 +1659,12 @@ Design, settled before any code:
 
 #### 16b.5 One interface
 
-- [ ] Every browse route returns merged items: lists, counts, filters, sorting, genres, studios, people,
-      Latest/Recently Added, Resume, Next Up, collections, similar items. They are tested with a linked fixture, so no
-      route forgets the linked rows (the rule already used for `owner_id` rows).
-- [ ] Search (Postgres and Meilisearch) indexes merged items once
-- [ ] Item details show which servers hold a copy; version names say where each copy is ("2160p HDR · Alex")
+- [ ] `rustyfin-t88.9` Every browse route returns merged items: lists, counts, filters, sorting, genres, studios,
+      people, Latest/Recently Added, Resume, Next Up, collections, similar items. They are tested with a linked fixture,
+      so no route forgets the linked rows (the rule already used for `owner_id` rows).
+- [ ] `rustyfin-t88.10` Search (Postgres and Meilisearch) indexes merged items once
+- [ ] `rustyfin-t88.11` Item details show which servers hold a copy; version names say where each copy is ("2160p HDR ·
+      Alex")
 - [x] Admin: a Links page (status, last sync, item counts, sync now); the conflicts list comes with conflict
       detection above
 
@@ -1630,12 +1679,14 @@ Design, settled before any code:
 - [x] Transcode of a linked copy: `PlaybackInfo` asked of the linked server with the client's request, the HLS playlists
       and segments relayed through `/api/v1/links/{link}/relay/...` (the link's copies only; the link's token never
       reaches a client); the linked server runs ffmpeg
-- [ ] Progress and stop reports update the home user's state; the linked server only sees the link's session
-- [ ] If a linked server drops mid-play, the client gets an error it can retry with another copy (no silent switch)
-- [ ] **Investigate: play a linked copy straight from the friend's server** (owner, 2026-11-21). Today every byte
-      of a linked copy passes through the home server, which costs it bandwidth and adds a hop. Look into the client
-      fetching the stream from the linked server directly. Changes the design boundary above ("clients only ever talk to
-      the home server"), so it needs the owner's decision before code. To answer first:
+- [ ] `rustyfin-t88.12` Progress and stop reports update the home user's state; the linked server only sees the link's
+      session
+- [ ] `rustyfin-t88.13` If a linked server drops mid-play, the client gets an error it can retry with another copy (no
+      silent switch)
+- [ ] `rustyfin-t88.14` **Investigate: play a linked copy straight from the friend's server** (owner, 2026-11-21). Today
+  every byte of a linked copy passes through the home server, which costs it bandwidth and adds a hop. Look into the
+  client fetching the stream from the linked server directly. Changes the design boundary above ("clients only ever talk
+  to the home server"), so it needs the owner's decision before code. To answer first:
   - **Reach:** can the client reach the friend's server at all (same tailnet, a shared node, the friend's public
     proxy), and how the home server tells which clients can, falling back to the relay when they cannot.
   - **Identity:** what the client presents there. The link's token must never reach a client, and a client's own
@@ -1649,11 +1700,12 @@ Design, settled before any code:
 
 #### 16b.7 Tests and measurement
 
-- [ ] Two friends in the sandbox, the existing Jellyfin and a second Rustyfin, with overlapping and distinct
-      films/shows (the same TMDB id at different qualities on all three servers)
-- [ ] API tests through a link: merged lists, counts, paging, search, best-copy order, playback of both copies,
-      unreachable link
-- [ ] `mise run bench`: a sync of the full fixture, browse timings with a linked library, a relayed stream's start time
+- [ ] `rustyfin-t88.15` Two friends in the sandbox, the existing Jellyfin and a second Rustyfin, with overlapping and
+      distinct films/shows (the same TMDB id at different qualities on all three servers)
+- [ ] `rustyfin-t88.16` API tests through a link: merged lists, counts, paging, search, best-copy order, playback of
+      both copies, unreachable link
+- [ ] `rustyfin-t88.17` `mise run bench`: a sync of the full fixture, browse timings with a linked library, a relayed
+      stream's start time
 
 #### Not taken from Jellyswarrm
 
@@ -1697,8 +1749,8 @@ Owner: "My goal with configuration is to have it completely config file driven."
 - [x] `/Genres` pictures and counts in one query each per page
 - [x] Parity: music genres show right after a scan, albums take their tracks' genres, suggestions carry cast,
       chapters and trickplay; the metadata editor is a known difference (owner: no editor view)
-- [ ] Artwork kept on a fast disk, so browsing never waits on a sleeping media drive (proposed 2026-11-27, waiting
-      on the owner)
+- [ ] `rustyfin-ktw` Artwork kept on a fast disk, so browsing never waits on a sleeping media drive (proposed
+      2026-11-27, waiting on the owner)
 
 ## Known Bugs
 
@@ -1719,6 +1771,8 @@ To fix once the Phase 16b link work is done (owner, 2026-11-19).
 
 ### 17a. Synology NAS
 
+Open items here are tracked under the beads epic `rustyfin-3vj`.
+
 A way to run Rustyfin on a Synology NAS with as little hand work as Jellyfin's Synology install. The NAS holds the
 media already, so the server runs beside it and reads it in place.
 
@@ -1729,30 +1783,35 @@ Design, settled before any code:
   sign-in piece (below). Media folders mounted read-only (`/volume1/video:/media/video:ro`), config and cache in a
   project folder on the NAS (`/volume1/docker/rustyfin`), the user and group ids of a DSM user that can read the media
   (`PUID`/`PGID`). No native package until the container route works.
+
 - **Sign-in on a NAS.** DSM's reverse proxy cannot do forward auth, so the project brings its own, chosen from:
   - a small forward-auth proxy (Authelia behind Caddy) in the project;
   - Tailscale (the Synology Tailscale package, or a sidecar with `tailscale serve` identity headers).
 
   Open question for the owner: which is the default. The other two get a section in the guide.
+
 - **Hardware transcoding.** Intel-based models expose `/dev/dri`: the project passes it through for VAAPI/QSV and the
   guide says how to check it works; models without it transcode on the CPU.
+
 - **Which models.** x86-64 and ARMv8 (the published images); 32-bit ARM models are out (no image, and too slow to
   transcode). The guide lists the DSM version and Container Manager it was tested with.
+
 - **Later, maybe: a native SPK package** (built with `spksrc`, Package Center install, Postgres bundled or required).
   Only if the container route proves too hard for NAS owners; it needs per-architecture builds and DSM's package
   signing.
 
 Work:
 
-- [ ] `deploy/synology/compose.yaml` and an example `rustyfin.toml` for the project (media read-only, Postgres with a
-      volume, health checks, restart policy)
-- [ ] The default sign-in option wired into the compose file; the other two documented
-- [ ] `/dev/dri` pass-through and `hardware_acceleration` set for Intel models
-- [ ] `docs/synology.md`: prerequisites (DSM version, Container Manager, a shared folder for the project), importing
-      the project, permissions on the media shared folders, first sign-in, upgrades (pull and rebuild the project),
-      backups (Postgres dump and the project folder), troubleshooting
-- [ ] Checked on a real Synology (the owner's, or a DSM virtual machine): import, scan, play, transcode, upgrade
-- [ ] README and Getting Started point to it
+- [ ] `rustyfin-3vj.1` `deploy/synology/compose.yaml` and an example `rustyfin.toml` for the project (media read-only,
+      Postgres with a volume, health checks, restart policy)
+- [ ] `rustyfin-3vj.2` The default sign-in option wired into the compose file; the other two documented
+- [ ] `rustyfin-3vj.3` `/dev/dri` pass-through and `hardware_acceleration` set for Intel models
+- [ ] `rustyfin-3vj.4` `docs/synology.md`: prerequisites (DSM version, Container Manager, a shared folder for the
+      project), importing the project, permissions on the media shared folders, first sign-in, upgrades (pull and
+      rebuild the project), backups (Postgres dump and the project folder), troubleshooting
+- [ ] `rustyfin-3vj.5` Checked on a real Synology (the owner's, or a DSM virtual machine): import, scan, play,
+      transcode, upgrade
+- [ ] `rustyfin-3vj.6` README and Getting Started point to it
 
 ---
 
