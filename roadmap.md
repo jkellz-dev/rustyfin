@@ -1662,7 +1662,7 @@ Design, settled before any code:
 - [ ] `rustyfin-t88.9` Every browse route returns merged items: lists, counts, filters, sorting, genres, studios,
       people, Latest/Recently Added, Resume, Next Up, collections, similar items. They are tested with a linked fixture,
       so no route forgets the linked rows (the rule already used for `owner_id` rows).
-- [ ] `rustyfin-t88.10` Search (Postgres and Meilisearch) indexes merged items once
+- [x] `rustyfin-t88.10` Search (Postgres and Meilisearch) indexes merged items once
 - [ ] `rustyfin-t88.11` Item details show which servers hold a copy; version names say where each copy is ("2160p HDR ·
       Alex")
 - [x] Admin: a Links page (status, last sync, item counts, sync now); the conflicts list comes with conflict
