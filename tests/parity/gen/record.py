@@ -202,6 +202,12 @@ KNOWN_DIFFERENCES = [
         r'ImageTags\.Primary|ImageBlurHashes\.Primary|PrimaryImageAspectRatio',
         "Jellyfin makes a genre's picture from its titles' video frames; the test media have no art, and Rustyfin does not grab frames for genres",
     ),
+    (
+        "/MusicGenres/{music_genre_name}",
+        {},
+        r'ImageTags\.Primary|ImageBlurHashes\.Primary|PrimaryImageAspectRatio',
+        "Jellyfin makes a music genre's picture from its titles' art; Rustyfin makes no pictures for genres",
+    ),
     *[
         (
             path,
@@ -254,7 +260,12 @@ def known_difference(path, query, assertion):
         kd_re = re.sub(r"\\\{\w+\\\}", "[^/]+", re.escape(kd_path))
         if (
             re.fullmatch(kd_re, path)
-            and (not query if kd_query is None else all(query.get(k) == v for k, v in kd_query.items()))
+            # The case's query names lookups Hurl's way (`{{year}}`).
+            and (
+                not query
+                if kd_query is None
+                else all(query.get(k) in (v, "{" + v + "}") for k, v in kd_query.items())
+            )
             and re.search(assert_re, assertion)
         ):
             return reason

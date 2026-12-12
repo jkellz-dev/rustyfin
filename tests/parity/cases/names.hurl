@@ -495,12 +495,12 @@ jsonpath "$.ChildCount" isNumber
 jsonpath "$.SpecialFeatureCount" isNumber
 jsonpath "$.DisplayPreferencesId" isString
 jsonpath "$.Tags" isCollection
-jsonpath "$.PrimaryImageAspectRatio" isNumber
+# known difference, not asserted: jsonpath "$.PrimaryImageAspectRatio" isNumber (Jellyfin makes a music genre's picture from its titles' art; Rustyfin makes no pictures for genres)
 jsonpath "$.ImageTags" exists
-jsonpath "$.ImageTags.Primary" isString
+# known difference, not asserted: jsonpath "$.ImageTags.Primary" isString (Jellyfin makes a music genre's picture from its titles' art; Rustyfin makes no pictures for genres)
 jsonpath "$.BackdropImageTags" isCollection
 jsonpath "$.ImageBlurHashes" exists
-jsonpath "$.ImageBlurHashes.Primary" exists
+# known difference, not asserted: jsonpath "$.ImageBlurHashes.Primary" exists (Jellyfin makes a music genre's picture from its titles' art; Rustyfin makes no pictures for genres)
 jsonpath "$.LocationType" isString
 jsonpath "$.MediaType" isString
 jsonpath "$.LockedFields" isCollection
@@ -602,7 +602,7 @@ jsonpath "$.Items[0].UserData.IsFavorite" isBoolean
 jsonpath "$.Items[0].UserData.Played" isBoolean
 jsonpath "$.Items[0].UserData.Key" isString
 jsonpath "$.Items[0].UserData.ItemId" isString
-jsonpath "$.Items[0].AirDays" isCollection
+# known difference, not asserted: jsonpath "$.Items[0].AirDays" isCollection (the year asked is each server's first listed: Jellyfin's is 2021 (a show; its test album has no year), Rustyfin's is 2019 (the album), and an album has no AirDays)
 jsonpath "$.Items[0].ImageTags" exists
 jsonpath "$.Items[0].BackdropImageTags" isCollection
 jsonpath "$.Items[0].ImageBlurHashes" exists
