@@ -22,7 +22,10 @@ pub async fn snapshot(pool: &PgPool) -> Result<String, sqlx::Error> {
 }
 
 /// Shared items (no owner) changed since `since`, `limit` per page from
-/// `after`; removals since `since` on the first page.
+/// `after`; removals since `since` on the first page. An item that became
+/// another's since (a friend's copy merged into a title, as a version) is a
+/// removal: it was indexed as a title of its own, and its change carries an
+/// owner, so the item query never sees it again.
 pub async fn changes(
     pool: &PgPool,
     since: &str,
@@ -60,7 +63,12 @@ pub async fn changes(
             "SELECT DISTINCT r.item_id FROM media_removals r \
              WHERE r.removed_xid >= pg_snapshot_xmin($1::text::pg_snapshot) \
                AND NOT pg_visible_in_snapshot(r.removed_xid, $1::text::pg_snapshot) \
-               AND NOT EXISTS (SELECT 1 FROM media_items m WHERE m.id = r.item_id)",
+               AND NOT EXISTS (SELECT 1 FROM media_items m WHERE m.id = r.item_id) \
+             UNION \
+             SELECT m.id FROM media_items m \
+             WHERE m.owner_id IS NOT NULL \
+               AND m.change_xid >= pg_snapshot_xmin($1::text::pg_snapshot) \
+               AND NOT pg_visible_in_snapshot(m.change_xid, $1::text::pg_snapshot)",
         )
         .bind(since)
         .fetch_all(pool)

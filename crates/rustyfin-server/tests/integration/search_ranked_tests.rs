@@ -384,3 +384,49 @@ async fn names_with_marks_inside_words_are_found_without_them() {
     }
     app.cleanup().await;
 }
+
+/// A friend's copy merged into a title (a version) leaves the index: search
+/// lists the title once (owner, 2026-12-11, Plezy). It was indexed as a title
+/// of its own before the merge, and only deleted rows ever left the index.
+#[tokio::test]
+async fn a_copy_merged_into_a_title_leaves_the_index() {
+    let app = common::TestApp::with_meilisearch().await;
+    let (_, token) = app.create_user("viewer", false).await;
+    let lib = app.create_library("Films", "movies").await;
+    let ids = films(&app, lib, &["Rare Exports", "Rare Exports"]).await;
+    app.search.sync().await.expect("first sync");
+    assert_eq!(
+        app.search
+            .ranked_ids("rare exports", &[], 10)
+            .await
+            .expect("ready")
+            .len(),
+        2
+    );
+
+    sqlx::query("UPDATE media_items SET owner_id = $2, extra_type = 'Version' WHERE id = $1")
+        .bind(ids[1])
+        .bind(ids[0])
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    let report = app.search.sync().await.expect("sync");
+    assert_eq!(report.removed, 1, "{report:?}");
+    let left = app
+        .search
+        .ranked_ids("rare exports", &[], 10)
+        .await
+        .expect("ready");
+    assert_eq!(left, vec![ids[0]]);
+
+    let (status, hints) = app
+        .get("/Search/Hints?SearchTerm=rare%20exports", &token)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{hints}");
+    assert_eq!(
+        hints["SearchHints"].as_array().map(Vec::len),
+        Some(1),
+        "{hints}"
+    );
+    app.cleanup().await;
+}

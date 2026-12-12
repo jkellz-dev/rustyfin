@@ -226,8 +226,13 @@ impl<D: Data> SearchService<D> {
         {
             let ids: Vec<Uuid> = hits.iter().map(|(id, _)| *id).collect();
             let rows = self.data.media_items().find_by_ids(&ids).await?;
-            let mut by_id: std::collections::HashMap<Uuid, MediaItem> =
-                rows.into_iter().map(|r| (r.id, r)).collect();
+            // A version (a friend's copy merged into a title) is not a title
+            // of its own, even when an older index still holds it.
+            let mut by_id: std::collections::HashMap<Uuid, MediaItem> = rows
+                .into_iter()
+                .filter(|r| r.owner_id.is_none())
+                .map(|r| (r.id, r))
+                .collect();
             return Ok(hits
                 .into_iter()
                 .filter_map(|(id, score)| {
