@@ -1681,7 +1681,7 @@ Design, settled before any code:
       reaches a client); the linked server runs ffmpeg
 - [x] `rustyfin-t88.12` Progress and stop reports update the home user's state; the linked server only sees the link's
       session
-- [ ] `rustyfin-t88.13` If a linked server drops mid-play, the client gets an error it can retry with another copy (no
+- [x] `rustyfin-t88.13` If a linked server drops mid-play, the client gets an error it can retry with another copy (no
       silent switch)
 - [ ] `rustyfin-t88.14` **Investigate: play a linked copy straight from the friend's server** (owner, 2026-11-21). Today
   every byte of a linked copy passes through the home server, which costs it bandwidth and adds a hop. Look into the
