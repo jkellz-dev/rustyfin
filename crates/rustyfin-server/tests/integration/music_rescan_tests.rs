@@ -31,11 +31,18 @@ fn nfo(first_title: &str) -> String {
 fn write_nfo(album: &std::path::Path, body: &str, secs: u64) {
     let p = album.join("album.nfo");
     std::fs::write(&p, body).unwrap();
+    date(&p, SystemTime::now() + Duration::from_secs(secs));
+}
+
+/// Date a file. Files written seconds ago are racy for the scanner (it reads
+/// them once more when they settle), so the test's files start settled: a
+/// slow run under parallel load otherwise saw them settle mid-test.
+fn date(p: &std::path::Path, at: SystemTime) {
     std::fs::File::options()
         .write(true)
-        .open(&p)
+        .open(p)
         .unwrap()
-        .set_modified(SystemTime::now() + Duration::from_secs(secs))
+        .set_modified(at)
         .unwrap();
 }
 
@@ -50,7 +57,11 @@ async fn a_rewritten_album_nfo_does_not_reread_its_tracks() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../rustyfin-media/tests/fixtures/audio");
     std::fs::copy(fixtures.join("sine.mp3"), album.join("01 Purple Hat.mp3")).unwrap();
     std::fs::copy(fixtures.join("sine.flac"), album.join("02 Summer.flac")).unwrap();
+    let hour_ago = SystemTime::now() - Duration::from_secs(3600);
     write_nfo(&album, &nfo("Purple Hat"), 0);
+    for f in ["01 Purple Hat.mp3", "02 Summer.flac", "album.nfo"] {
+        date(&album.join(f), hour_ago);
+    }
     let paths = [tree.0.to_string_lossy().to_string()];
     let lib = rustyfin_data::repo::libraries::create(&app.pool, "Music", "music", &paths)
         .await
