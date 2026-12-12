@@ -487,9 +487,56 @@ pub enum Placeholder {
     Square,
 }
 
+/// How many values one blurhash AC component can take (19 per channel).
+const AC_VALUES: u64 = 19 * 19 * 19;
+
+/// Append `value` as `digits` base-83 blurhash characters.
+fn base83(out: &mut String, value: u64, digits: u32) {
+    const CHARS: &[u8] =
+        b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~";
+    for i in (0..digits).rev() {
+        let digit = (value / 83u64.pow(i)) % 83;
+        out.push(char::from(CHARS[usize::try_from(digit).unwrap_or(0)]));
+    }
+}
+
+/// FNV-1a, for a tag that does not end in a hex hash.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 impl Placeholder {
     /// BlurHash of the placeholder's single colour (#303038).
     pub const BLURHASH: &'static str = "005hZ5";
+
+    /// A blurhash of its own for an item's derived picture (an episode's
+    /// frame, a track's embedded cover), named by its image `tag`.
+    ///
+    /// Jellyfin clients expect a blurhash beside every primary image, and
+    /// Finamp caches artwork under it (for a year): a shared one made every
+    /// coverless album show one cover (owner, 2026-12-02), none broke parity.
+    /// So each tag gets its own: the placeholder's colour, plus six faint
+    /// components (seven by one, the largest at 1/166 of full scale, too faint
+    /// to see) that spell out the tag's hash, so two tags never share one.
+    pub fn item_blurhash(tag: &str) -> String {
+        let hash = tag
+            .rsplit_once('-')
+            .and_then(|(_, hex)| u64::from_str_radix(hex, 16).ok())
+            .unwrap_or_else(|| fnv1a(tag.as_bytes()));
+        let [r, g, b] = Self::COLOUR;
+        let colour = (u64::from(r) << 16) | (u64::from(g) << 8) | u64::from(b);
+        // Seven by one components, the smallest maximum, then the colour.
+        let mut out = String::from("60");
+        base83(&mut out, colour, 4);
+        let mut rest = hash;
+        for _ in 0..6 {
+            base83(&mut out, rest % AC_VALUES, 2);
+            rest /= AC_VALUES;
+        }
+        out
+    }
     const COLOUR: [u8; 3] = [0x30, 0x30, 0x38];
 
     /// The shape Jellyfin clients expect for an item type.
@@ -579,5 +626,38 @@ pub fn sniff_content_type(bytes: &[u8]) -> Option<&'static str> {
         Some("image/bmp")
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod blurhash_tests {
+    use super::*;
+
+    #[test]
+    fn an_item_blurhash_is_the_placeholders_colour_with_its_own_components() {
+        let a = Placeholder::item_blurhash("frame-00000000000000ff");
+        // 7x1 components, the faintest maximum, then the colour #303038,
+        // which is what the placeholder's own blurhash spells too.
+        assert_eq!(&a[..2], "60");
+        assert_eq!(&a[2..6], &Placeholder::BLURHASH[2..]);
+        assert_eq!(a.len(), 2 + 4 + 6 * 2);
+    }
+
+    #[test]
+    fn two_tags_never_share_a_blurhash() {
+        let tags = [
+            "frame-0000000000000001",
+            "frame-0000000000000002",
+            "cover-ffffffffffffffff",
+            "cover-fffffffffffffffe",
+            "not-a-hash-tag",
+        ];
+        let hashes: std::collections::HashSet<_> =
+            tags.iter().map(|t| Placeholder::item_blurhash(t)).collect();
+        assert_eq!(hashes.len(), tags.len());
+        assert_eq!(
+            Placeholder::item_blurhash(tags[0]),
+            Placeholder::item_blurhash(tags[0])
+        );
     }
 }

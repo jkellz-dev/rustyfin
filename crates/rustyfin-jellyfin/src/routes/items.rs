@@ -962,14 +962,17 @@ pub(crate) fn ensure_primary_placeholder(dto: &mut BaseItemDto) {
     // file carried the same one, so all of them showed whichever embedded
     // cover Finamp loaded first (owner, 2026-12-02: Altin Gun's "Alem" on
     // Neil Young albums). A frame or embedded cover differs per item, so it
-    // has no blurhash, and clients key it by item instead.
-    if shared {
-        dto.image_blur_hashes
-            .get_or_insert_with(HashMap::new)
-            .entry("Primary".to_string())
-            .or_default()
-            .insert(tag, Placeholder::BLURHASH.to_string());
-    }
+    // gets a blurhash of its own, as clients expect one beside every image.
+    let blurhash = if shared {
+        Placeholder::BLURHASH.to_string()
+    } else {
+        Placeholder::item_blurhash(&tag)
+    };
+    dto.image_blur_hashes
+        .get_or_insert_with(HashMap::new)
+        .entry("Primary".to_string())
+        .or_default()
+        .insert(tag, blurhash);
     dto.primary_image_aspect_ratio
         .get_or_insert(placeholder.aspect_ratio());
 }

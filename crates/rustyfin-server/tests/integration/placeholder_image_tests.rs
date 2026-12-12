@@ -69,13 +69,14 @@ async fn an_item_without_art_names_a_placeholder_in_its_shape() {
             assert_eq!(got_tag, tag, "{kind}: {item}");
         }
         if tag.ends_with('-') {
-            // A frame or an embedded cover is the item's own picture: no
-            // blurhash, since Finamp caches art by blurhash and a shared one
-            // made every coverless album show the same cover.
-            assert!(
-                item["ImageBlurHashes"]["Primary"].get(got_tag).is_none(),
-                "{kind}: {item}"
-            );
+            // A frame or an embedded cover is the item's own picture, with a
+            // blurhash of its own: Finamp caches art by blurhash, so a shared
+            // one made every coverless album show the same cover, and none
+            // left clients without the one Jellyfin always sends.
+            let hash = item["ImageBlurHashes"]["Primary"][got_tag]
+                .as_str()
+                .unwrap_or_else(|| panic!("{kind}: {item}"));
+            assert_ne!(hash, BLURHASH, "{kind}: {item}");
         } else {
             assert_eq!(
                 item["ImageBlurHashes"]["Primary"][got_tag], BLURHASH,
