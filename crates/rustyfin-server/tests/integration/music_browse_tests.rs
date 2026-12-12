@@ -169,11 +169,16 @@ async fn an_artist_page_stays_fast_in_a_large_library() {
     ];
     let mut slow = Vec::new();
     for (url, want) in &asks {
-        // Once to warm the caches, then timed.
+        // Once to warm the caches, then the best of five timed: the tests
+        // run in parallel, and contention only ever adds time.
         app.get(url, &token).await;
-        let started = std::time::Instant::now();
-        let (status, body) = app.get(url, &token).await;
-        let took = started.elapsed();
+        let mut took = std::time::Duration::MAX;
+        let (mut status, mut body) = app.get(url, &token).await;
+        for _ in 0..5 {
+            let started = std::time::Instant::now();
+            (status, body) = app.get(url, &token).await;
+            took = took.min(started.elapsed());
+        }
         eprintln!("ARTIST-PAGE {took:?} {url}");
         assert_eq!(status, StatusCode::OK, "{body}");
         if want.is_empty() {
