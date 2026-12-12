@@ -1679,7 +1679,7 @@ Design, settled before any code:
 - [x] Transcode of a linked copy: `PlaybackInfo` asked of the linked server with the client's request, the HLS playlists
       and segments relayed through `/api/v1/links/{link}/relay/...` (the link's copies only; the link's token never
       reaches a client); the linked server runs ffmpeg
-- [ ] `rustyfin-t88.12` Progress and stop reports update the home user's state; the linked server only sees the link's
+- [x] `rustyfin-t88.12` Progress and stop reports update the home user's state; the linked server only sees the link's
       session
 - [ ] `rustyfin-t88.13` If a linked server drops mid-play, the client gets an error it can retry with another copy (no
       silent switch)
