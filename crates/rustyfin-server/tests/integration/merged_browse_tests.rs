@@ -177,3 +177,105 @@ async fn resume_lists_a_merged_title_once() {
     assert_eq!(sorted_names(&body), ["Heat", "Ronin"], "{body}");
     f.app.cleanup().await;
 }
+
+/// A show and a friend's copy of it, merged as a link sync leaves them: the
+/// copy's series, season and episodes are versions of the local ones, with
+/// no parent. Lists, seasons, episodes and Next Up show the show once.
+#[tokio::test]
+async fn a_merged_show_is_listed_once_everywhere() {
+    let app = common::TestApp::new().await;
+    let (user, token) = app.create_user("viewer", false).await;
+    let lib = app.create_library("Shows", "tvshows").await;
+    let link = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO links (id, name, kind, url) VALUES ($1, 'friend', 'jellyfin', 'http://x')",
+    )
+    .bind(link)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    // (series, season, [episode 1, episode 2]) for one server's copy.
+    async fn show(app: &common::TestApp, lib: Uuid) -> (Uuid, Uuid, [Uuid; 2]) {
+        let series = app
+            .create_media_item("Severance", "Series", lib, None)
+            .await;
+        let season = app
+            .create_media_item("Season 1", "Season", lib, Some(series))
+            .await;
+        let mut eps = [Uuid::nil(); 2];
+        for (i, ep) in eps.iter_mut().enumerate() {
+            *ep = app
+                .create_media_item(&format!("Episode {}", i + 1), "Episode", lib, Some(season))
+                .await;
+            sqlx::query(
+                "UPDATE media_items SET series_id = $2, season_id = $3, series_name = 'Severance', \
+                 index_number = $4, parent_index_number = 1 WHERE id = $1",
+            )
+            .bind(*ep)
+            .bind(series)
+            .bind(season)
+            .bind(i as i32 + 1)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query("UPDATE media_items SET series_id = $2, index_number = 1 WHERE id = $1")
+            .bind(season)
+            .bind(series)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        (series, season, eps)
+    }
+    let (series, season, eps) = show(&app, lib).await;
+    let (c_series, c_season, c_eps) = show(&app, lib).await;
+    for (copy, title) in [
+        (c_series, series),
+        (c_season, season),
+        (c_eps[0], eps[0]),
+        (c_eps[1], eps[1]),
+    ] {
+        sqlx::query(
+            "UPDATE media_items SET link_id = $2, remote_id = id::text, owner_id = $3, \
+             extra_type = 'Version', parent_id = NULL WHERE id = $1",
+        )
+        .bind(copy)
+        .bind(link)
+        .bind(title)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO user_data (user_id, item_id, played, play_count, last_played_date) \
+         VALUES ($1, $2, true, 1, now())",
+    )
+    .bind(user)
+    .bind(eps[0])
+    .execute(&app.pool)
+    .await
+    .unwrap();
+
+    let (u, s) = (user.simple().to_string(), series.simple().to_string());
+    for (route, want) in [
+        (
+            "/Items?Recursive=true&IncludeItemTypes=Series".to_string(),
+            vec!["Severance"],
+        ),
+        (format!("/Shows/{s}/Seasons?UserId={u}"), vec!["Season 1"]),
+        (
+            format!("/Shows/{s}/Episodes?UserId={u}"),
+            vec!["Episode 1", "Episode 2"],
+        ),
+        (
+            "/Items?Recursive=true&IncludeItemTypes=Episode".to_string(),
+            vec!["Episode 1", "Episode 2"],
+        ),
+        (format!("/Shows/NextUp?UserId={u}"), vec!["Episode 2"]),
+    ] {
+        let (status, body) = app.get(&route, &token).await;
+        assert_eq!(status, StatusCode::OK, "{route}: {body}");
+        assert_eq!(sorted_names(&body), want, "{route}: {body}");
+    }
+    app.cleanup().await;
+}
