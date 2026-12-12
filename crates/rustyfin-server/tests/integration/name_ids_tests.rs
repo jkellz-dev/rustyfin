@@ -121,3 +121,52 @@ async fn a_film_scanned_before_gets_its_folders_id_on_the_next_scan() {
     assert_eq!(ids["Tmdb"], "77", "{ids}");
     app.cleanup().await;
 }
+
+#[tokio::test]
+async fn a_show_folder_gives_its_id_and_its_friends_copy_merges() {
+    let app = common::TestApp::new().await;
+    let lib = app.create_library("Shows", "tvshows").await;
+    let tree = Tree::new();
+    tree.file(
+        "Mr. Robot (2015) [tvdbid-289590]/Season 01/Mr. Robot S01E01.mkv",
+        "",
+    );
+    scan(&app, lib, &tree).await;
+    let (show, ids): (Uuid, Option<serde_json::Value>) =
+        sqlx::query_as("SELECT id, external_ids FROM media_items WHERE item_type = 'Series'")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+    let ids = ids.unwrap_or_default();
+    assert_eq!(ids["Tvdb"], "289590", "{ids}");
+
+    let link = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO links (id, name, kind, url) VALUES ($1, 'friend', 'jellyfin', 'http://x')",
+    )
+    .bind(link)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    let copy = app
+        .create_media_item("Mr. Robot", "Series", lib, None)
+        .await;
+    sqlx::query(
+        "UPDATE media_items SET link_id = $2, remote_id = 's1', \
+         external_ids = '{\"Tvdb\": \"289590\"}' WHERE id = $1",
+    )
+    .bind(copy)
+    .bind(link)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    links::merge(&app.pool).await.unwrap();
+    let (owner,): (Option<Uuid>,) =
+        sqlx::query_as("SELECT owner_id FROM media_items WHERE id = $1")
+            .bind(copy)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+    assert_eq!(owner, Some(show));
+    app.cleanup().await;
+}

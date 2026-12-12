@@ -743,7 +743,8 @@ impl<D: Data> LibraryScanner<D> {
         Ok(IngestOutcome::Added)
     }
 
-    /// The provider id in a film's file or folder name (`[tmdbid-48395]`), as
+    /// The provider id in a film's file or folder name, or a show's folder
+    /// name (`[tmdbid-48395]`), as
     /// Jellyfin reads it, added to the ids its NFO gave (the NFO's win). A
     /// film without an NFO otherwise has no ids, and a friend's copy of it is
     /// never merged into it: two cards for one film.
@@ -899,6 +900,9 @@ impl<D: Data> LibraryScanner<D> {
         self.enrichment
             .enrich_series(series_id, series_dir, series_name)
             .await;
+        // `Show (2021) [tvdbid-399959]`: the folder's id beside the NFO's,
+        // so a friend's copy of a show without tvshow.nfo still merges.
+        self.store_name_ids(series_id, series_dir).await;
 
         let Ok(entries) = std::fs::read_dir(series_dir) else {
             return Ok(());
@@ -2650,12 +2654,17 @@ fn has_provider_id(ids: Option<&serde_json::Value>) -> bool {
 }
 
 /// `{"Tmdb": "48395"}` from `Film (2010) [tmdbid-48395]/Film ... .mkv`: the
-/// file's name first, then its folder's.
+/// file's name first, then its folder's. A show's folder gives its own
+/// (`Show [tvdbid-1]` is a directory: its name, then its parent's, which is
+/// the library root and carries none).
 fn name_provider_ids(file_path: &Path) -> Option<serde_json::Value> {
-    let names = [
-        file_path.file_stem(),
-        file_path.parent().and_then(Path::file_name),
-    ];
+    // A folder's whole name: `Mr. Robot (2015)` has no extension to drop.
+    let own = if file_path.is_dir() {
+        file_path.file_name()
+    } else {
+        file_path.file_stem()
+    };
+    let names = [own, file_path.parent().and_then(Path::file_name)];
     let id = names
         .into_iter()
         .flatten()
