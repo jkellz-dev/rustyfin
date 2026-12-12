@@ -638,6 +638,10 @@ impl<D: Data> LibraryScanner<D> {
                 // Art is not in the etag: media managers write it after the
                 // import webhook has started the scan that added the title.
                 self.replace_images(existing.id, file_path).await;
+                // Films stored before folder-name ids were read get them once.
+                if !has_provider_id(existing.external_ids.as_ref()) {
+                    self.store_name_ids(existing.id, file_path).await;
+                }
                 return Ok(IngestOutcome::Skipped);
             }
             // File or NFO changed — update
@@ -686,6 +690,7 @@ impl<D: Data> LibraryScanner<D> {
                     updated.production_year,
                 )
                 .await;
+            self.store_name_ids(updated.id, file_path).await;
             return Ok(IngestOutcome::Updated);
         }
 
@@ -734,7 +739,26 @@ impl<D: Data> LibraryScanner<D> {
                 inserted.production_year,
             )
             .await;
+        self.store_name_ids(inserted.id, file_path).await;
         Ok(IngestOutcome::Added)
+    }
+
+    /// The provider id in a film's file or folder name (`[tmdbid-48395]`), as
+    /// Jellyfin reads it, added to the ids its NFO gave (the NFO's win). A
+    /// film without an NFO otherwise has no ids, and a friend's copy of it is
+    /// never merged into it: two cards for one film.
+    async fn store_name_ids(&self, item_id: Uuid, file_path: &Path) {
+        let Some(ids) = name_provider_ids(file_path) else {
+            return;
+        };
+        if let Err(e) = self
+            .data
+            .media_items()
+            .add_external_ids(item_id, &ids)
+            .await
+        {
+            tracing::warn!("Could not store the ids in {}: {e}", file_path.display());
+        }
     }
 
     #[tracing::instrument(skip_all, fields(rustyfin.task = "library_scan", path = %lib_path.display()))]
@@ -2614,6 +2638,34 @@ fn group_auto_sets(found: Vec<(Uuid, String, Option<String>)>) -> Vec<AutoSet> {
     let mut sets: Vec<AutoSet> = groups.into_values().collect();
     sets.sort_by(|a, b| a.name.cmp(&b.name).then(a.tmdb_id.cmp(&b.tmdb_id)));
     sets
+}
+
+/// Whether a film already has a TMDB, TVDB or IMDb id.
+fn has_provider_id(ids: Option<&serde_json::Value>) -> bool {
+    ids.is_some_and(|ids| {
+        ["Tmdb", "Tvdb", "Imdb"]
+            .iter()
+            .any(|k| ids.get(k).is_some())
+    })
+}
+
+/// `{"Tmdb": "48395"}` from `Film (2010) [tmdbid-48395]/Film ... .mkv`: the
+/// file's name first, then its folder's.
+fn name_provider_ids(file_path: &Path) -> Option<serde_json::Value> {
+    let names = [
+        file_path.file_stem(),
+        file_path.parent().and_then(Path::file_name),
+    ];
+    let id = names
+        .into_iter()
+        .flatten()
+        .find_map(|n| rustyfin_common::naming::extract_provider_id(&n.to_string_lossy()))?;
+    let key = match id.provider.as_str() {
+        "tmdb" => "Tmdb",
+        "tvdb" => "Tvdb",
+        _ => return None,
+    };
+    Some(serde_json::json!({ key: id.id }))
 }
 
 #[cfg(test)]

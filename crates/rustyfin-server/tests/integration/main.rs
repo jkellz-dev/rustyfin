@@ -67,6 +67,7 @@ mod music_fields_tests;
 mod music_mix_tests;
 mod music_rescan_tests;
 mod musicbrainz_tests;
+mod name_ids_tests;
 mod name_items_tests;
 mod nfo_race_tests;
 mod not_found_body_tests;
