@@ -539,6 +539,32 @@ pub struct ItemFilters {
     pub years: Vec<i32>,
 }
 
+/// A title here a friend's copy matched (`GET /api/v1/links/conflicts`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ConflictMatch {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub year: Option<i32>,
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+/// A friend's film or show left unmerged because it matches several titles
+/// here (`GET /api/v1/links/conflicts`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct LinkConflict {
+    pub id: String,
+    pub link: String,
+    pub item_type: String,
+    pub name: String,
+    #[serde(default)]
+    pub year: Option<i32>,
+    #[serde(default)]
+    pub provider_ids: serde_json::Value,
+    pub matches: Vec<ConflictMatch>,
+}
+
 /// A linked server, for the admin's Links page (`GET /api/v1/links`).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct LinkInfo {

@@ -1,5 +1,6 @@
-//! The admin's view of linked servers (roadmap 16b): `GET /api/v1/links`
-//! and `POST /api/v1/links/{id}/sync`. Administrators only.
+//! The admin's view of linked servers (roadmap 16b): `GET /api/v1/links`,
+//! `GET /api/v1/links/conflicts` and `POST /api/v1/links/{id}/sync`.
+//! Administrators only.
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -93,4 +94,59 @@ pub async fn sync_now<D: Data>(
         let _ = links.sync(&data, id).await;
     });
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// A title here that a friend's copy matched.
+#[derive(Debug, Serialize)]
+pub struct ConflictMatch {
+    #[serde(serialize_with = "crate::ids::simple")]
+    pub id: Uuid,
+    pub name: String,
+    pub year: Option<i32>,
+    /// Its file or folder, so the admin can tell the titles apart.
+    pub path: Option<String>,
+}
+
+/// A friend's film or show left unmerged: its provider ids match more than
+/// one title here (roadmap 16b.4).
+#[derive(Debug, Serialize)]
+pub struct ConflictInfo {
+    #[serde(serialize_with = "crate::ids::simple")]
+    pub id: Uuid,
+    pub link: String,
+    pub item_type: String,
+    pub name: String,
+    pub year: Option<i32>,
+    pub provider_ids: serde_json::Value,
+    pub matches: Vec<ConflictMatch>,
+}
+
+/// `GET /api/v1/links/conflicts`
+pub async fn conflicts<D: Data>(
+    State(state): State<ApiState<D>>,
+    _admin: Admin,
+) -> Result<Json<Vec<ConflictInfo>>, ApiError> {
+    let rows = state.data.links().conflicts().await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|c| ConflictInfo {
+                id: c.copy_id,
+                link: c.link_name,
+                item_type: c.item_type,
+                name: c.name,
+                year: c.production_year,
+                provider_ids: c.external_ids.unwrap_or_else(|| serde_json::json!({})),
+                matches: c
+                    .matches
+                    .into_iter()
+                    .map(|(id, name, year, path)| ConflictMatch {
+                        id,
+                        name,
+                        year,
+                        path,
+                    })
+                    .collect(),
+            })
+            .collect(),
+    ))
 }

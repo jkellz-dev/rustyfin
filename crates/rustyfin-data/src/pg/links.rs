@@ -12,6 +12,10 @@ impl LinkStore for PgLinks {
         repo::list(&self.pool).await.data()
     }
 
+    async fn conflicts(&self) -> DataResult<Vec<LinkConflict>> {
+        repo::conflicts(&self.pool).await.data()
+    }
+
     async fn counts(&self) -> DataResult<std::collections::HashMap<uuid::Uuid, (i64, i64)>> {
         repo::counts(&self.pool).await.data()
     }

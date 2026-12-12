@@ -386,6 +386,10 @@ pub async fn get_links() -> Result<Vec<LinkInfo>, ApiError> {
     get_json("/api/v1/links").await
 }
 
+pub async fn get_link_conflicts() -> Result<Vec<LinkConflict>, ApiError> {
+    get_json("/api/v1/links/conflicts").await
+}
+
 pub async fn sync_link(id: &str) -> Result<(), ApiError> {
     post_empty(&format!("/api/v1/links/{id}/sync")).await
 }

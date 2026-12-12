@@ -10,6 +10,7 @@ pub const PREFIX: &str = "/api/v1";
 /// Every route, after [`PREFIX`] (a test holds the router to this list).
 pub const ROUTES: &[&str] = &[
     "/links",
+    "/links/conflicts",
     "/links/{id}/sync",
     "/links/{id}/relay/{*path}",
     "/catalog",

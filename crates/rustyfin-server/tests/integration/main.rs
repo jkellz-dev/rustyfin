@@ -49,6 +49,7 @@ mod library_config_tests;
 mod library_counts_tests;
 mod library_structure_tests;
 mod link_catalog_tests;
+mod link_conflicts_tests;
 mod link_jellyfin_tests;
 mod link_rustyfin_tests;
 mod list_access_tests;

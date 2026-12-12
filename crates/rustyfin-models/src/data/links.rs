@@ -16,6 +16,22 @@ pub struct Link {
     pub offline_since: Option<DateTime<Utc>>,
 }
 
+/// A friend's film or show left unmerged because its provider ids match
+/// more than one title here (two titles share an id, or its TMDB id names
+/// one and its IMDb id another). It stays a title of its own until the
+/// admin fixes the ids (roadmap 16b.4).
+#[derive(Debug, Clone)]
+pub struct LinkConflict {
+    pub copy_id: Uuid,
+    pub link_name: String,
+    pub item_type: String,
+    pub name: String,
+    pub production_year: Option<i32>,
+    pub external_ids: Option<serde_json::Value>,
+    /// The titles here it matched: (id, name, year, path).
+    pub matches: Vec<(Uuid, String, Option<i32>, Option<String>)>,
+}
+
 /// An item as the friend's server describes it: a film (or home video), a
 /// series, a season or an episode.
 #[derive(Debug, Clone, Default)]
@@ -85,6 +101,10 @@ pub trait LinkStore {
     ) -> impl Future<Output = DataResult<uuid::Uuid>> + Send;
 
     fn list(&self) -> impl Future<Output = DataResult<Vec<Link>>> + Send;
+
+    /// Friends' films and shows the merge left alone because they match more
+    /// than one title here.
+    fn conflicts(&self) -> impl Future<Output = DataResult<Vec<LinkConflict>>> + Send;
 
     /// Per link: titles it brought that stand on their own (films and shows only
     /// a friend has) and copies of films and episodes it holds.

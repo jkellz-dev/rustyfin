@@ -9,7 +9,7 @@ use crate::components::error_notice::ErrorNotice;
 use crate::components::loading::Loading;
 use crate::link_view::{LinkState, badge, failures_label, link_state, response_label, sync_took};
 use crate::timer::sleep_ms;
-use crate::types::LinkInfo;
+use crate::types::{LinkConflict, LinkInfo};
 
 #[component]
 pub fn Links() -> View {
@@ -19,6 +19,14 @@ pub fn Links() -> View {
     let error: Signal<Option<String>> = create_signal(None);
     let toast: Signal<Option<String>> = create_signal(None);
     let polling = create_signal(false);
+    let conflicts: Signal<Vec<LinkConflict>> = create_signal(Vec::new());
+
+    spawn_local(async move {
+        // Copies left unmerged; the page works without them.
+        if let Ok(c) = api::get_link_conflicts().await {
+            conflicts.set(c);
+        }
+    });
 
     spawn_local(async move {
         match api::get_links().await {
@@ -162,8 +170,75 @@ pub fn Links() -> View {
                     }
                 }
             })
+
+            (if conflicts.with(Vec::is_empty) {
+                view! {}
+            } else {
+                view! {
+                    div(class="card") {
+                        h2 { "Not merged" }
+                        p(class="text-muted") {
+                            "These friends' titles match more than one of yours by their provider ids, so they stay separate. Fix the ids in the NFO or folder name of the wrong title here, and the next sync merges them."
+                        }
+                        table {
+                            thead {
+                                tr {
+                                    th { "Friend's title" }
+                                    th { "Ids" }
+                                    th { "Matches here" }
+                                }
+                            }
+                            tbody {
+                                Indexed(
+                                    list=move || conflicts.get_clone(),
+                                    view=move |c| {
+                                        let title = match c.year {
+                                            Some(y) => format!("{} ({y})", c.name),
+                                            None => c.name.clone(),
+                                        };
+                                        let ids = provider_ids_label(&c.provider_ids);
+                                        let matches = c
+                                            .matches
+                                            .iter()
+                                            .map(|m| {
+                                                let year = m.year.map(|y| format!(" ({y})")).unwrap_or_default();
+                                                let path = m.path.clone().unwrap_or_default();
+                                                format!("{}{year} {path}", m.name)
+                                            })
+                                            .collect::<Vec<_>>()
+                                            .join(" | ");
+                                        view! {
+                                            tr {
+                                                td(data-label="Friend's title") {
+                                                    span { (title) }
+                                                    br {}
+                                                    span(class="text-muted text-sm") { (format!("{} · {}", c.item_type, c.link)) }
+                                                }
+                                                td(class="text-muted", data-label="Ids") { (ids) }
+                                                td(class="text-muted text-sm", data-label="Matches here") { (matches) }
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            })
         }
     }
+}
+
+/// "Tmdb 48395, Imdb tt1401143" from a provider ids object.
+fn provider_ids_label(ids: &serde_json::Value) -> String {
+    ids.as_object()
+        .map(|m| {
+            m.iter()
+                .filter_map(|(k, v)| v.as_str().map(|v| format!("{k} {v}")))
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default()
 }
 
 /// Poll every 2 s while a link syncs; say when each one finishes.

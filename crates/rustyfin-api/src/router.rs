@@ -49,6 +49,7 @@ fn routes<D: Data>(state: ApiState<D>, observe: fn(Router) -> Router) -> Router 
     let api = Router::new()
         // Linked servers, for the admin (roadmap 16b).
         .route("/links", get(links::list::<D>))
+        .route("/links/conflicts", get(links::conflicts::<D>))
         .route("/links/{id}/sync", post(links::sync_now::<D>))
         // A linked copy's transcode, from the friend's server.
         .route("/links/{id}/relay/{*path}", get(relay::relay_media::<D>))

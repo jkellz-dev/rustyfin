@@ -6,7 +6,7 @@
 //! versions.
 
 use super::all;
-use rustyfin_models::data::Link;
+use rustyfin_models::data::{Link, LinkConflict};
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
@@ -89,6 +89,66 @@ pub async fn counts(pool: &PgPool) -> Result<HashMap<Uuid, (i64, i64)>, sqlx::Er
     .fetch_all(pool)
     .await?;
     Ok(rows.into_iter().map(|(l, t, c)| (l, (t, c))).collect())
+}
+
+/// Friends' films and shows that [`merge`] leaves alone because their provider
+/// ids (the same keys it matches on) name more than one title here, in their
+/// library; with the titles they match, by name.
+pub async fn conflicts(pool: &PgPool) -> Result<Vec<LinkConflict>, sqlx::Error> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        copy_id: Uuid,
+        link_name: String,
+        item_type: String,
+        name: String,
+        production_year: Option<i32>,
+        external_ids: Option<serde_json::Value>,
+        match_id: Uuid,
+        match_name: String,
+        match_year: Option<i32>,
+        match_path: Option<String>,
+    }
+    let rows: Vec<Row> = sqlx::query_as(
+        "WITH keys(item_type, key) AS (VALUES \
+             ('Movie', 'Tmdb'), ('Movie', 'Imdb'), \
+             ('Series', 'Tvdb'), ('Series', 'Tmdb'), ('Series', 'Imdb')), \
+         pairs AS ( \
+             SELECT DISTINCT l.id AS l, o.id AS o FROM keys k \
+             JOIN media_items l ON l.item_type = k.item_type \
+              AND l.link_id IS NOT NULL AND l.owner_id IS NULL \
+              AND l.external_ids->>k.key IS NOT NULL \
+             JOIN media_items o ON o.external_ids->>k.key = l.external_ids->>k.key \
+              AND o.library_id = l.library_id AND o.item_type = l.item_type \
+              AND o.owner_id IS NULL AND o.link_id IS NULL), \
+         torn AS (SELECT l FROM pairs GROUP BY l HAVING count(*) > 1) \
+         SELECT c.id AS copy_id, k.name AS link_name, c.item_type, c.name, \
+                c.production_year, c.external_ids, \
+                o.id AS match_id, o.name AS match_name, o.production_year AS match_year, \
+                o.path AS match_path \
+         FROM torn t JOIN pairs p ON p.l = t.l \
+         JOIN media_items c ON c.id = t.l JOIN links k ON k.id = c.link_id \
+         JOIN media_items o ON o.id = p.o \
+         ORDER BY c.name, c.id, o.name, o.id",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut out: Vec<LinkConflict> = Vec::new();
+    for r in rows {
+        let m = (r.match_id, r.match_name, r.match_year, r.match_path);
+        match out.last_mut() {
+            Some(last) if last.copy_id == r.copy_id => last.matches.push(m),
+            _ => out.push(LinkConflict {
+                copy_id: r.copy_id,
+                link_name: r.link_name,
+                item_type: r.item_type,
+                name: r.name,
+                production_year: r.production_year,
+                external_ids: r.external_ids,
+                matches: vec![m],
+            }),
+        }
+    }
+    Ok(out)
 }
 
 /// Remove every link whose name is not in `configured` (the config file's
