@@ -65,17 +65,36 @@ pub struct Playback<'a, D> {
 }
 
 impl<D: Data> Playback<'_, D> {
-    /// Apply a report to the user's played state for the item.
+    /// Apply a report to the user's played state for the item. A report on
+    /// a version (another copy of a title: a friend's, or a second file) is
+    /// the title's: watched once, whichever copy played (roadmap 16b.6).
     pub async fn progress(&self, user: Uuid, item: Uuid, report: Progress) {
         let found = match self.data.media_items().find_by_id(item).await {
             Ok(Some(found)) => found,
             _ => return,
         };
-        let kind = Kind::of(
-            &found.item_type,
-            found.is_folder,
-            found.extra_type.as_deref(),
-        );
+        let (item, kind) = match (found.extra_type.as_deref(), found.owner_id) {
+            (Some("Version"), Some(title)) => match self.data.media_items().find_by_id(title).await
+            {
+                Ok(Some(title)) => (
+                    title.id,
+                    Kind::of(
+                        &title.item_type,
+                        title.is_folder,
+                        title.extra_type.as_deref(),
+                    ),
+                ),
+                _ => return,
+            },
+            _ => (
+                item,
+                Kind::of(
+                    &found.item_type,
+                    found.is_folder,
+                    found.extra_type.as_deref(),
+                ),
+            ),
+        };
         let current = match self.data.user_data().get(user, item).await {
             Ok(Some(ud)) => play_state::State {
                 played: ud.played,

@@ -317,3 +317,53 @@ async fn a_track_is_played_when_it_starts() {
     assert_eq!(data["Played"], true, "{data}");
     app.cleanup().await;
 }
+
+/// Playing another copy of a title (a friend's merged in, or a second file)
+/// marks the title, not the copy: lists and Next Up show the title, and only
+/// one card carried a watched mark (owner, 2026-12-03; roadmap 16b.6).
+#[tokio::test]
+async fn playing_another_copy_marks_the_title() {
+    let app = common::TestApp::new().await;
+    let (uid, token) = app.create_user("viewer", false).await;
+    let lib = app.create_library("Films", "movies").await;
+    let film = app.create_media_item("Heat", "Movie", lib, None).await;
+    let copy = app.create_media_item("Heat", "Movie", lib, None).await;
+    set_runtime(&app, film, Some(100 * MINUTE)).await;
+    set_runtime(&app, copy, Some(100 * MINUTE)).await;
+    sqlx::query("UPDATE media_items SET owner_id = $2, extra_type = 'Version' WHERE id = $1")
+        .bind(copy)
+        .bind(film)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+
+    post(&app, &token, "/Sessions/Playing", json!({ "ItemId": copy })).await;
+    post(
+        &app,
+        &token,
+        "/Sessions/Playing/Stopped",
+        json!({ "ItemId": copy, "PositionTicks": 40 * MINUTE }),
+    )
+    .await;
+    let data = user_data(&app, &token, uid, film).await;
+    assert_eq!(data["PlaybackPositionTicks"], 40 * MINUTE, "{data}");
+
+    post(
+        &app,
+        &token,
+        "/Sessions/Playing/Stopped",
+        json!({ "ItemId": copy, "PositionTicks": 99 * MINUTE }),
+    )
+    .await;
+    let data = user_data(&app, &token, uid, film).await;
+    assert_eq!(data["Played"], true, "{data}");
+    let on_copy: Option<bool> =
+        sqlx::query_scalar("SELECT played FROM user_data WHERE user_id = $1 AND item_id = $2")
+            .bind(uid)
+            .bind(copy)
+            .fetch_optional(&app.pool)
+            .await
+            .unwrap();
+    assert_eq!(on_copy, None, "the copy keeps no state of its own");
+    app.cleanup().await;
+}
