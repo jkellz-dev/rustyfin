@@ -1649,7 +1649,7 @@ Design, settled before any code:
       server has none of that id, and the ones with no TMDB id by their films. This server's names and its own films'
       NFO collections win; a scan keeps what the link brought. Not yet for Rustyfin links (their films carry no
       collection id).
-- [ ] `rustyfin-t88.8` An item matched to several items on one server, or carrying conflicting provider ids, is never
+- [x] `rustyfin-t88.8` An item matched to several items on one server, or carrying conflicting provider ids, is never
       merged; it is listed in an admin "conflicts" view
 - [x] Series and seasons merge too, so one show lists episodes from both servers, each episode with its copies
 - [x] Libraries merge by explicit mapping in the link config (e.g. the friend's "Films" into local "Movies"), or by
