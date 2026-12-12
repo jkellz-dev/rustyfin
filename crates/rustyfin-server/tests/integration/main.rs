@@ -59,6 +59,7 @@ mod lyrics_segments_tests;
 mod lyrics_watch_tests;
 mod media_routes_tests;
 mod media_webhook_tests;
+mod merged_browse_tests;
 mod metrics_tests;
 mod migration_upgrade_tests;
 mod multi_disc_tests;
