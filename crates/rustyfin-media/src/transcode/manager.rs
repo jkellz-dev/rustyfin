@@ -142,6 +142,15 @@ impl TranscodeManager {
         }
     }
 
+    /// Keep sources' timings (keyframes included) in `dir` as well, so they
+    /// outlast a restart (`[transcode] timing_cache_dir`).
+    pub fn with_timing_dir(mut self, dir: Option<PathBuf>) -> Self {
+        if let Some(dir) = dir {
+            self.timings = TimingCache::on_disk(dir);
+        }
+        self
+    }
+
     /// The file's timing (start, length, B-frames, and with `keyframes` the
     /// video's keyframes), read with ffprobe once per file.
     pub async fn source_timing(

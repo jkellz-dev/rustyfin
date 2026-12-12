@@ -299,6 +299,11 @@ pub struct TranscodeConfig {
     /// Threads per ffmpeg process (default: 0 = auto)
     #[serde(default)]
     pub threads_per_job: u32,
+    /// Where to keep each source's timing and keyframes (a copied stream
+    /// reads the whole file for them) so a restart does not read them again.
+    /// Unset: kept in memory only.
+    #[serde(default)]
+    pub timing_cache_dir: Option<String>,
 }
 
 impl Default for TranscodeConfig {
@@ -310,6 +315,7 @@ impl Default for TranscodeConfig {
             max_concurrent: default_max_concurrent(),
             segment_duration: default_segment_duration(),
             threads_per_job: 0,
+            timing_cache_dir: None,
         }
     }
 }

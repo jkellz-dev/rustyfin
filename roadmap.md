@@ -175,7 +175,7 @@ Open items here are tracked under the beads epic `rustyfin-chb`.
       places; ffmpeg starts at the resume point's segment and restarts for a segment it will not reach
 - [ ] `rustyfin-chb.1` Copied HEVC (fMP4) segments merged to ~6 s: today one segment per keyframe, because ffmpeg's HLS
       muxer, the only fMP4 writer, cannot be told where to cut
-- [ ] `rustyfin-chb.2` Keep keyframe scans across restarts (in memory today; a scan reads the whole file)
+- [x] `rustyfin-chb.2` Keep keyframe scans across restarts (in memory today; a scan reads the whole file)
 - [x] Process throttling (SIGSTOP/SIGCONT when encoding too far ahead of playback)
 
 ### 8d. Subtitle Delivery [DONE]

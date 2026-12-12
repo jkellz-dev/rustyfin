@@ -97,14 +97,17 @@ async fn main() -> anyhow::Result<()> {
 
     // Initialize transcode manager
     let tc = config.transcode.clone().unwrap_or_default();
-    let transcode_manager = Arc::new(TranscodeManager::new(
-        tc.ffmpeg_path,
-        tc.temp_dir,
-        tc.hardware_acceleration,
-        tc.max_concurrent,
-        tc.segment_duration,
-        tc.threads_per_job,
-    ));
+    let transcode_manager = Arc::new(
+        TranscodeManager::new(
+            tc.ffmpeg_path,
+            tc.temp_dir,
+            tc.hardware_acceleration,
+            tc.max_concurrent,
+            tc.segment_duration,
+            tc.threads_per_job,
+        )
+        .with_timing_dir(tc.timing_cache_dir.map(std::path::PathBuf::from)),
+    );
 
     // Spawn background cleanup and throttle task for transcode jobs
     {

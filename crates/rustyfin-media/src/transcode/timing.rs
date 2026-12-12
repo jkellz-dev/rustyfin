@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, bail};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 /// A keyframe scan reads the whole file; one that takes longer than this is
 /// given up, and the video is encoded instead of copied.
@@ -16,7 +18,7 @@ pub const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 /// Timings kept in memory; past this many the cache starts again.
 const CACHE_SIZE: usize = 256;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SourceTiming {
     /// The file's start time: ffmpeg's `-ss` counts from it.
     pub start: f64,
@@ -116,13 +118,86 @@ pub async fn probe(ffprobe: &str, path: &Path, keyframes: bool) -> anyhow::Resul
 /// A file as it is now: path, size and modification time.
 type FileKey = (PathBuf, u64, Option<SystemTime>);
 
-/// Timings by file, while the file is unchanged.
+/// Timings by file, while the file is unchanged: in memory, and with a
+/// folder (`[transcode] timing_cache_dir`) on disk too, so a restart does not
+/// read every copied film's keyframes again (a scan reads the whole file).
 #[derive(Default)]
 pub struct TimingCache {
     entries: Mutex<HashMap<FileKey, Arc<SourceTiming>>>,
+    dir: Option<PathBuf>,
+}
+
+/// A timing kept on disk, with the file it was read from as it was then.
+#[derive(Serialize, Deserialize)]
+struct Stored {
+    path: String,
+    size: u64,
+    /// Modification time as `seconds.nanoseconds` since the epoch.
+    modified: Option<String>,
+    timing: SourceTiming,
+}
+
+fn modified_label(t: Option<SystemTime>) -> Option<String> {
+    let d = t?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+    Some(format!("{}.{:09}", d.as_secs(), d.subsec_nanos()))
 }
 
 impl TimingCache {
+    /// A cache that also keeps timings in `dir`, across restarts.
+    pub fn on_disk(dir: PathBuf) -> Self {
+        Self {
+            entries: Mutex::default(),
+            dir: Some(dir),
+        }
+    }
+
+    /// Where `path`'s timing is kept on disk: one TOML file per source,
+    /// named by its path's hash.
+    fn file_for(&self, path: &Path) -> Option<PathBuf> {
+        let hash = Sha256::digest(path.to_string_lossy().as_bytes());
+        let name: String = hash.iter().take(16).map(|b| format!("{b:02x}")).collect();
+        Some(self.dir.as_ref()?.join(format!("{name}.toml")))
+    }
+
+    /// The timing kept on disk for the file as it is now, if any.
+    async fn load(&self, key: &FileKey) -> Option<SourceTiming> {
+        let text = tokio::fs::read_to_string(self.file_for(&key.0)?)
+            .await
+            .ok()?;
+        let stored: Stored = toml::from_str(&text).ok()?;
+        (stored.path == key.0.to_string_lossy()
+            && stored.size == key.1
+            && stored.modified == modified_label(key.2))
+        .then_some(stored.timing)
+    }
+
+    /// Keep a timing on disk; a failure only costs a scan after a restart.
+    async fn save(&self, key: &FileKey, timing: &SourceTiming) {
+        let Some(file) = self.file_for(&key.0) else {
+            return;
+        };
+        let stored = Stored {
+            path: key.0.to_string_lossy().into_owned(),
+            size: key.1,
+            modified: modified_label(key.2),
+            timing: timing.clone(),
+        };
+        let Ok(text) = toml::to_string(&stored) else {
+            return;
+        };
+        let tmp = file.with_extension("toml.tmp");
+        let write = async {
+            if let Some(dir) = file.parent() {
+                tokio::fs::create_dir_all(dir).await?;
+            }
+            tokio::fs::write(&tmp, text).await?;
+            tokio::fs::rename(&tmp, &file).await
+        };
+        if let Err(e) = write.await {
+            tracing::warn!("Could not keep the timing of {}: {e}", key.0.display());
+        }
+    }
+
     /// The file's timing, read once (again when keyframes are wanted and the
     /// cached one has none).
     pub async fn get(
@@ -146,7 +221,14 @@ impl TimingCache {
         {
             return Ok(t);
         }
-        let timing = Arc::new(probe(ffprobe, path, keyframes).await?);
+        let timing = match self.load(&key).await {
+            Some(t) if !keyframes || t.keyframes.is_some() => Arc::new(t),
+            _ => {
+                let t = probe(ffprobe, path, keyframes).await?;
+                self.save(&key, &t).await;
+                Arc::new(t)
+            }
+        };
         let mut entries = self.entries.lock().expect("timing cache");
         if entries.len() >= CACHE_SIZE {
             entries.clear();
@@ -215,5 +297,37 @@ mod tests {
         );
         // A wrapper of another name: ffprobe from the PATH.
         assert_eq!(ffprobe_beside("/tests/fake-ffmpeg/runs.sh"), "ffprobe");
+    }
+
+    fn timing() -> SourceTiming {
+        SourceTiming {
+            start: 0.0,
+            duration: 120.0,
+            b_frames: true,
+            keyframes: Some(vec![0.0, 4.004, 8.008]),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_kept_timing_outlasts_a_restart_while_the_file_is_unchanged() {
+        let dir = std::env::temp_dir().join(format!("rf-timings-{}", std::process::id()));
+        let film = dir.join("film.mkv");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&film, b"video").unwrap();
+        let meta = std::fs::metadata(&film).unwrap();
+        let key = (film.clone(), meta.len(), meta.modified().ok());
+
+        TimingCache::on_disk(dir.join("timings"))
+            .save(&key, &timing())
+            .await;
+        // A new cache, as after a restart, reads it back.
+        let restarted = TimingCache::on_disk(dir.join("timings"));
+        assert_eq!(restarted.load(&key).await, Some(timing()));
+        // The file changed: the kept timing is not used.
+        let changed = (film.clone(), meta.len() + 1, meta.modified().ok());
+        assert_eq!(restarted.load(&changed).await, None);
+        // Without a folder nothing is kept.
+        assert_eq!(TimingCache::default().load(&key).await, None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -160,6 +160,7 @@ Without the section, the defaults below apply.
 |-------|------|---------|-------------|
 | `ffmpeg_path` | `String` | `ffmpeg` | The ffmpeg binary (from `PATH` by default) |
 | `temp_dir` | `String` | system temp dir | Where HLS segments are written |
+| `timing_cache_dir` | `String` | unset (memory only) | Where each source's timing and keyframes are kept (one small TOML file per file), so a restart does not read a copied film's keyframes again |
 | `hardware_acceleration` | `String` | `none` | `none`, `qsv`, `vaapi` or `nvenc` |
 | `max_concurrent` | integer | `4` | Transcodes at once (`0`: no limit) |
 | `segment_duration` | integer | `6` | HLS segment length in seconds |
