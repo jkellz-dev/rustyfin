@@ -162,7 +162,7 @@ fn unreachable<D: Data>(
     // Is it down? Then its titles leave the views until it is back.
     let (links, data, id) = (state.links.clone(), state.data.clone(), link.id);
     tokio::spawn(async move { links.check(&data, id).await });
-    ApiError::Internal(format!("The linked server {name} is unreachable"))
+    ApiError::Unavailable(format!("The linked server {name} is unreachable"))
 }
 
 /// For each linked copy in `info` this client cannot play as is, ask the

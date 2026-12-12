@@ -117,5 +117,5 @@ fn unreachable<D: Data>(
     tracing::warn!("Link {name}: {e:#}");
     let (links, data, id) = (state.links.clone(), state.data.clone(), link.id);
     tokio::spawn(async move { links.check(&data, id).await });
-    ApiError::Internal(format!("The linked server {name} is unreachable"))
+    ApiError::Unavailable(format!("The linked server {name} is unreachable"))
 }

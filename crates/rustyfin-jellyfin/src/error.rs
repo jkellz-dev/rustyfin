@@ -28,6 +28,12 @@ pub enum ApiError {
 
     #[error("Internal error: {0}")]
     Internal(String),
+
+    /// Something this request needs is down for now (a friend's server that
+    /// does not answer): 503 with Retry-After, so clients try again rather
+    /// than give up as on a 500 (roadmap 16b.6).
+    #[error("Unavailable: {0}")]
+    Unavailable(String),
 }
 
 impl From<rustyfin_services::ServiceError> for ApiError {
@@ -98,6 +104,7 @@ impl IntoResponse for ApiError {
             ApiError::Data(DataError::Unavailable(_)) => StatusCode::SERVICE_UNAVAILABLE,
             ApiError::Data(DataError::Other(_)) => StatusCode::INTERNAL_SERVER_ERROR,
             ApiError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            ApiError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
         };
 
         // A missing image or an unknown id is the client's answer, not a fault:
@@ -140,5 +147,13 @@ mod tests {
             status(DataError::Other("bad".into())),
             StatusCode::INTERNAL_SERVER_ERROR
         );
+    }
+
+    #[test]
+    fn an_unreachable_friend_is_a_retry_later() {
+        let response =
+            ApiError::Unavailable("The linked server Alex is unreachable".into()).into_response();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.headers()[axum::http::header::RETRY_AFTER], "5");
     }
 }

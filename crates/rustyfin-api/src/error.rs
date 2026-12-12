@@ -24,9 +24,15 @@ pub enum ApiError {
     #[error("Conflict: {0}")]
     Conflict(String),
 
-    /// Something on this side failed (a linked server not answering).
+    /// Something on this side failed.
     #[error("Internal error: {0}")]
     Internal(String),
+
+    /// Something this request needs is down for now (a friend's server that
+    /// does not answer): 503 with Retry-After, so clients try again rather
+    /// than give up as on a 500 (roadmap 16b.6).
+    #[error("Unavailable: {0}")]
+    Unavailable(String),
 
     /// A data-layer failure.
     #[error("{0}")]
@@ -76,6 +82,7 @@ impl IntoResponse for ApiError {
             ApiError::BadRequest(_) => StatusCode::BAD_REQUEST,
             ApiError::Conflict(_) => StatusCode::CONFLICT,
             ApiError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            ApiError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             ApiError::Data(DataError::MissingReference(_)) => StatusCode::NOT_FOUND,
             ApiError::Data(DataError::Unavailable(_)) => StatusCode::SERVICE_UNAVAILABLE,
             ApiError::Data(DataError::Other(_)) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -118,5 +125,13 @@ mod tests {
             status(DataError::Other("bad".into())),
             StatusCode::INTERNAL_SERVER_ERROR
         );
+    }
+
+    #[test]
+    fn an_unreachable_friend_is_a_retry_later() {
+        let response =
+            ApiError::Unavailable("The linked server Alex is unreachable".into()).into_response();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.headers()[axum::http::header::RETRY_AFTER], "5");
     }
 }
