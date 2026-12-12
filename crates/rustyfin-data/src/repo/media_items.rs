@@ -1199,6 +1199,7 @@ pub async fn get_active_series(
         FROM visible_media_items m
         JOIN user_data ud ON (ud.item_id = m.id AND ud.user_id = $1)
         WHERE m.item_type = 'Episode'
+          AND m.owner_id IS NULL
           AND m.series_id IS NOT NULL
           AND ud.last_played_date IS NOT NULL
           AND ($2::uuid IS NULL OR m.library_id = $2)
@@ -1228,6 +1229,7 @@ pub async fn series_never_started(
         SELECT s.id
         FROM visible_media_items s
         WHERE s.item_type = 'Series'
+          AND s.owner_id IS NULL
           AND ($2::uuid IS NULL OR s.library_id = $2)
           AND EXISTS (
             SELECT 1 FROM visible_media_items e WHERE e.series_id = s.id AND e.item_type = 'Episode'
@@ -1399,6 +1401,7 @@ pub async fn get_next_episode(
         LEFT JOIN user_data ud ON (ud.item_id = m.id AND ud.user_id = $1)
         WHERE m.series_id = $2
           AND m.item_type = 'Episode'
+          AND m.owner_id IS NULL
           AND (m.parent_index_number IS NULL OR m.parent_index_number > 0)
           AND (ud.played IS NULL OR ud.played = false)
           AND (
@@ -1457,6 +1460,7 @@ pub async fn get_next_episodes(
             LEFT JOIN user_data ud ON (ud.item_id = m.id AND ud.user_id = $1)
             WHERE m.series_id = w.series_id
               AND m.item_type = 'Episode'
+              AND m.owner_id IS NULL
               AND (m.parent_index_number IS NULL OR m.parent_index_number > 0)
               AND (ud.played IS NULL OR ud.played = false)
               AND (
