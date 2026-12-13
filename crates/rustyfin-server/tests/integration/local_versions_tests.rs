@@ -6,9 +6,13 @@ use rustyfin_data::repo::{links, media_items};
 use uuid::Uuid;
 
 async fn film(app: &common::TestApp, lib: Uuid, path: &str, ids: &str, height: i32) -> Uuid {
-    let id = app
-        .create_media_item("Rare Exports", "Movie", lib, None)
-        .await;
+    // Named by its folder: "Rare Exports (2010)" is "Rare Exports".
+    let name = path
+        .split('/')
+        .nth(2)
+        .unwrap_or(path)
+        .trim_end_matches(" (2010)");
+    let id = app.create_media_item(name, "Movie", lib, None).await;
     sqlx::query("UPDATE media_items SET path = $2, external_ids = $3, height = $4 WHERE id = $1")
         .bind(id)
         .bind(path)
