@@ -17,7 +17,14 @@ use super::{Link, SyncReport};
 const DETAIL_BATCH: usize = 100;
 
 pub(super) async fn sync_link<D: Data>(data: &D, link: &Link) -> anyhow::Result<SyncReport> {
-    if link.settings.kind == super::LinkKind::Rustyfin {
+    let kind = link.kind().await?;
+    if link.settings.kind == super::LinkKind::Auto {
+        // The Links page shows what it is.
+        data.links()
+            .upsert(&link.settings.name, kind.as_str(), link.client.base())
+            .await?;
+    }
+    if kind == super::LinkKind::Rustyfin {
         return sync_rustyfin(data, link).await;
     }
     let client = &link.client;

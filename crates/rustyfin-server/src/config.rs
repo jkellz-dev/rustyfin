@@ -99,6 +99,9 @@ pub struct PathMapConfig {
 #[derive(Clone, Deserialize)]
 pub struct LinkConfig {
     pub name: String,
+    /// `jellyfin`, `rustyfin`, or `auto` (the default): asked of the
+    /// friend's server at the first sync.
+    #[serde(default)]
     pub kind: rustyfin_services::link::LinkKind,
     pub url: String,
     /// The link user (Jellyfin). A Rustyfin needs none: its forward-auth
@@ -183,7 +186,9 @@ impl LinkConfig {
                 .map_err(|e| anyhow::anyhow!("link {}: cannot read {file}: {e}", self.name))?
                 .trim_end_matches(['\r', '\n'])
                 .to_string(),
-            (None, None) if self.kind == rustyfin_services::link::LinkKind::Rustyfin => {
+            // A Rustyfin needs none; for `auto`, a Jellyfin without one
+            // fails its sign in, which the sync reports.
+            (None, None) if self.kind != rustyfin_services::link::LinkKind::Jellyfin => {
                 String::new()
             }
             _ => anyhow::bail!("link {}: set one of password and password_file", self.name),

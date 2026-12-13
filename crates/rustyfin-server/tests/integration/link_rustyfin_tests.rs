@@ -365,3 +365,37 @@ async fn a_rustyfin_behind_an_oidc_proxy_is_reached_with_a_client_credentials_to
     home.cleanup().await;
     friend.cleanup().await;
 }
+
+/// With `kind = "auto"` the friend's server says what it is, and a Rustyfin
+/// is synced from its change feed with no password (rustyfin-t88.7).
+#[tokio::test]
+async fn an_auto_link_finds_a_rustyfin() {
+    let friend = common::TestApp::with_forward_auth().await;
+    let films = friend.create_library("Films", "movies").await;
+    film(&friend, "Shared Film", "100", films).await;
+    let jonathan =
+        users::upsert_from_forward_auth(&friend.pool, "jonathan", "jonathan", None, None)
+            .await
+            .unwrap();
+    users::set_may_link(&friend.pool, jonathan.id, true)
+        .await
+        .unwrap();
+    let url = serve_behind_proxy(&friend, "jonathan", Arc::new(Mutex::new(Vec::new()))).await;
+
+    let home = common::TestApp::new().await;
+    home.create_library("Movies", "movies").await;
+    let mut auto = settings(&url);
+    auto.kind = LinkKind::Auto;
+    let link = home.links.register(&home.data, auto).await.unwrap();
+    let report = home.links.sync(&home.data, link).await.expect("sync");
+    assert!(report.errors.is_empty(), "{report:?}");
+    assert_eq!(names(&home, link).await, vec!["Shared Film"]);
+    let kind: String = sqlx::query_scalar("SELECT kind FROM links WHERE id = $1")
+        .bind(link)
+        .fetch_one(&home.pool)
+        .await
+        .unwrap();
+    assert_eq!(kind, "rustyfin");
+    home.cleanup().await;
+    friend.cleanup().await;
+}

@@ -313,7 +313,7 @@ the friend sets up, is [Linked Servers](linked-servers.md).
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `name` | `String` | (required) | Unique; shown beside the friend's copies ("2160p · Alex") |
-| `kind` | `String` | (required) | `jellyfin` or `rustyfin` |
+| `kind` | `String` | `auto` | `jellyfin`, `rustyfin`, or `auto`: asked of the friend's server (`/System/Info/Public`) at the first sync, so a friend who moves to Rustyfin gets its faster sync with no change here |
 | `url` | `String` | (required) | The friend's server, as this server reaches it |
 | `user` | `String` | (Jellyfin: required) | The user the friend made for the link; a Rustyfin needs none |
 | `password` | `String` | --- | Its password; or use `password_file` (Jellyfin only) |

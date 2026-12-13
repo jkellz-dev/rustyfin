@@ -288,6 +288,29 @@ impl JellyfinClient {
             .with_context(|| format!("{} answered {path} with something else", self.base))
     }
 
+    /// The server's `ProductName` from `/System/Info/Public` (no sign in:
+    /// only the proxy's own credentials, when it has an OIDC one).
+    pub async fn product_name(&self) -> anyhow::Result<String> {
+        let path = "/System/Info/Public";
+        let response = self
+            .send(
+                "api",
+                self.http
+                    .get(format!("{}{path}", self.base))
+                    .headers(self.auth_headers(None).await?)
+                    .timeout(CALL_TIMEOUT),
+            )
+            .await?;
+        if !response.status().is_success() {
+            bail!("{} answered {path} with {}", self.base, response.status());
+        }
+        let body: Value = response
+            .json()
+            .await
+            .with_context(|| format!("{} answered {path} with something else", self.base))?;
+        Ok(body["ProductName"].as_str().unwrap_or_default().to_string())
+    }
+
     /// A Rustyfin's change feed (`/api/v1/catalog`, roadmap 16b.2r) since
     /// `since` (everything when `None`), every page read. `None` when the
     /// friend refuses the cursor: the caller starts over.

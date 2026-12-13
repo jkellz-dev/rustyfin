@@ -33,9 +33,14 @@ pub use sync::items_from_jellyfin;
 
 /// What the friend runs. A Rustyfin is signed in to through its forward-auth
 /// proxy, with no password, and synced from its change feed (roadmap 16b.2r).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+/// `Auto` (the default) asks the friend's `/System/Info/Public`, so a friend
+/// who moves from Jellyfin to Rustyfin gets the faster sync with no change
+/// here (rustyfin-t88.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LinkKind {
+    #[default]
+    Auto,
     Jellyfin,
     Rustyfin,
 }
@@ -43,8 +48,19 @@ pub enum LinkKind {
 impl LinkKind {
     pub fn as_str(self) -> &'static str {
         match self {
+            LinkKind::Auto => "auto",
             LinkKind::Jellyfin => "jellyfin",
             LinkKind::Rustyfin => "rustyfin",
+        }
+    }
+
+    /// The kind a server's `/System/Info/Public` `ProductName` names:
+    /// Rustyfin's says so; anything else speaks Jellyfin's API.
+    pub fn from_product(product: &str) -> Self {
+        if product.to_ascii_lowercase().contains("rustyfin") {
+            LinkKind::Rustyfin
+        } else {
+            LinkKind::Jellyfin
         }
     }
 }
@@ -113,8 +129,32 @@ pub struct Link {
     pub id: Uuid,
     pub settings: LinkSettings,
     pub client: JellyfinClient,
+    /// What an `Auto` link's server turned out to be (asked once a run).
+    detected: std::sync::OnceLock<LinkKind>,
     /// One sync at a time per link.
     syncing: tokio::sync::Mutex<()>,
+}
+
+impl Link {
+    /// What the friend runs: as configured, or (for `Auto`) as its
+    /// `/System/Info/Public` says, asked once and kept for this run.
+    pub async fn kind(&self) -> anyhow::Result<LinkKind> {
+        if self.settings.kind != LinkKind::Auto {
+            return Ok(self.settings.kind);
+        }
+        if let Some(kind) = self.detected.get() {
+            return Ok(*kind);
+        }
+        let product = self.client.product_name().await?;
+        let kind = LinkKind::from_product(&product);
+        tracing::info!(
+            "Link {}: {} runs {product}; syncing it as {}",
+            self.settings.name,
+            self.client.base(),
+            kind.as_str()
+        );
+        Ok(*self.detected.get_or_init(|| kind))
+    }
 }
 
 /// A link's server went down or came back.
@@ -159,6 +199,7 @@ impl Links {
             id,
             settings,
             client,
+            detected: Default::default(),
             syncing: Default::default(),
         });
         self.links.write().await.insert(id, link);
@@ -386,5 +427,20 @@ impl Links {
         for id in self.ids().await {
             let _ = self.sync(data, id).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod kind_tests {
+    use super::LinkKind;
+
+    #[test]
+    fn the_product_name_says_the_kind() {
+        assert_eq!(LinkKind::from_product("Rustyfin"), LinkKind::Rustyfin);
+        assert_eq!(
+            LinkKind::from_product("Jellyfin Server"),
+            LinkKind::Jellyfin
+        );
+        assert_eq!(LinkKind::from_product(""), LinkKind::Jellyfin);
     }
 }

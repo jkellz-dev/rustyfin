@@ -60,7 +60,7 @@ Add a `[[link]]` for each friend to `rustyfin.toml`, then restart Rustyfin:
 ```toml
 [[link]]
 name = "Alex"                          # shown beside their copies: "2160p · Alex"
-kind = "jellyfin"                      # what the friend runs: "jellyfin" or "rustyfin"
+kind = "jellyfin"                      # what the friend runs: "jellyfin", "rustyfin" or "auto" (the default)
 url = "https://jellyfin.alex.example"  # as your server reaches it
 user = "link-for-sam"
 password_file = "/run/secrets/alex-link-password"   # or: password = "..."
@@ -84,7 +84,7 @@ remote = "Homemade Shorts"             # "Homemade Shorts · Alex"
 | Field | Required | Description |
 |-------|----------|-------------|
 | `name` | yes | The link's name, unique; shown to your users beside the friend's copies |
-| `kind` | yes | `jellyfin` or `rustyfin` |
+| `kind` | no | `jellyfin`, `rustyfin`, or `auto` (the default): the friend's server says what it is at the first sync, so nothing here changes when they move from Jellyfin to Rustyfin |
 | `url` | yes | The friend's server as your server reaches it, with `https://` or `http://` |
 | `user` | Jellyfin | The user your friend made for the link (not for a Rustyfin) |
 | `password` / `password_file` | Jellyfin: one of them | The user's password, or a file holding it (a trailing newline is ignored) |

@@ -2429,3 +2429,27 @@ async fn scanning_a_library_syncs_the_links_that_fill_it() {
     .await;
     app.cleanup().await;
 }
+
+/// With `kind = "auto"` a Jellyfin says so (`/System/Info/Public`) and is
+/// synced as one (rustyfin-t88.7).
+#[tokio::test]
+async fn an_auto_link_finds_a_jellyfin() {
+    let app = common::TestApp::new().await;
+    let (_tree, _lib, _local) = local_library(&app).await;
+    let remote: Shared = Default::default();
+    remote.lock().unwrap().films = vec![film("r200", "Only Theirs", "200", "e1", 1920, 1080)];
+    let url = fake_jellyfin(remote.clone()).await;
+    let mut auto = settings(&url, "secret");
+    auto.kind = LinkKind::Auto;
+    let link = app.links.register(&app.data, auto).await.unwrap();
+    let report = app.links.sync(&app.data, link).await.expect("sync");
+    assert!(report.errors.is_empty(), "{report:?}");
+    assert_eq!(report.added, 1, "{report:?}");
+    let kind: String = sqlx::query_scalar("SELECT kind FROM links WHERE id = $1")
+        .bind(link)
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(kind, "jellyfin");
+    app.cleanup().await;
+}
