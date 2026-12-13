@@ -33,13 +33,21 @@ pub async fn remove_items(
     Ok(())
 }
 
-/// The ids of a collection's items.
+/// SQL: the title a collection member (`collection_items` aliased `ci`,
+/// its `media_items` row `m`) stands for: a copy put in by hand, or grouped
+/// under another title later, is that title, so it is listed once.
+const MEMBER_TITLE: &str =
+    "COALESCE(CASE WHEN m.extra_type = 'Version' THEN m.owner_id END, ci.item_id)";
+
+/// The ids of a collection's titles (each once, copies as their title).
 pub async fn list_item_ids(pool: &PgPool, collection_id: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
-    let rows: Vec<(Uuid,)> =
-        sqlx::query_as("SELECT item_id FROM collection_items WHERE collection_id = $1")
-            .bind(collection_id)
-            .fetch_all(pool)
-            .await?;
+    let rows: Vec<(Uuid,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT DISTINCT {MEMBER_TITLE} FROM collection_items ci \
+         JOIN media_items m ON m.id = ci.item_id WHERE ci.collection_id = $1"
+    )))
+    .bind(collection_id)
+    .fetch_all(pool)
+    .await?;
     Ok(rows.into_iter().map(|(id,)| id).collect())
 }
 
@@ -170,7 +178,8 @@ pub fn hidden_single_sql(t: &str) -> String {
     format!(
         "({t}.item_type = 'BoxSet' \
          AND COALESCE({t}.extra_data->>'AutoCollection', 'false') = 'true' \
-         AND (SELECT COUNT(*) FROM collection_items ci WHERE ci.collection_id = {t}.id) < 2)"
+         AND (SELECT COUNT(DISTINCT {MEMBER_TITLE}) FROM collection_items ci \
+              JOIN media_items m ON m.id = ci.item_id WHERE ci.collection_id = {t}.id) < 2)"
     )
 }
 
@@ -203,12 +212,14 @@ pub async fn count_visible(pool: &PgPool, libraries: Option<&[Uuid]>) -> Result<
     Ok(n)
 }
 
-/// The collections `item_id` is in.
+/// The collections `item_id` is in (itself, or a copy of it).
 pub async fn list_containing(pool: &PgPool, item_id: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
     let rows: Vec<(Uuid,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT ci0.collection_id FROM collection_items ci0 \
              JOIN visible_media_items t ON t.id = ci0.collection_id \
-             WHERE ci0.item_id = $1 AND NOT {}",
+             WHERE (ci0.item_id = $1 OR ci0.item_id IN ( \
+                 SELECT v.id FROM media_items v WHERE v.owner_id = $1 AND v.extra_type = 'Version')) \
+               AND NOT {}",
         hidden_single_sql("t")
     )))
     .bind(item_id)
@@ -222,10 +233,11 @@ pub async fn count_items_batch(
     pool: &PgPool,
     collection_ids: &[Uuid],
 ) -> Result<std::collections::HashMap<Uuid, i64>, sqlx::Error> {
-    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
-        "SELECT collection_id, COUNT(*) FROM collection_items WHERE collection_id = ANY($1) \
-         GROUP BY collection_id",
-    )
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT ci.collection_id, COUNT(DISTINCT {MEMBER_TITLE}) FROM collection_items ci \
+         JOIN media_items m ON m.id = ci.item_id WHERE ci.collection_id = ANY($1) \
+         GROUP BY ci.collection_id"
+    )))
     .bind(collection_ids)
     .fetch_all(pool)
     .await?;

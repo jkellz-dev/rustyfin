@@ -210,3 +210,39 @@ async fn an_upgrade_under_a_new_name_keeps_the_watched_state() {
     assert_eq!(left, 0, "given back, not kept twice");
     app.cleanup().await;
 }
+
+/// A collection made by hand with a film and another copy of it (put in by
+/// hand, or grouped under it later) lists the film once (rustyfin-t88.9).
+#[tokio::test]
+async fn a_collection_lists_a_grouped_film_once() {
+    let app = common::TestApp::new().await;
+    let (uid, token) = app.create_user("admin", true).await;
+    let lib = app.create_library("Movies", "movies").await;
+    let ids = r#"{"Tmdb": "48395"}"#;
+    let sd = film(&app, lib, "/movies/Rare Exports (2010)/a.m4v", ids, 480).await;
+    let hd = film(&app, lib, "/archive/Rare Exports (2010)/a.mkv", ids, 1080).await;
+    let (status, made) = app
+        .post(
+            &format!("/Collections?Name=Xmas&Ids={},{}", sd.simple(), hd.simple()),
+            &serde_json::json!({}),
+            &token,
+        )
+        .await;
+    assert!(status.is_success(), "{made}");
+    let set = made["Id"].as_str().unwrap().to_string();
+    links::merge(&app.pool).await.unwrap();
+
+    let (_, list) = app.get(&format!("/Items?ParentId={set}"), &token).await;
+    let got: Vec<&str> = list["Items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{list}"))
+        .iter()
+        .map(|i| i["Id"].as_str().unwrap())
+        .collect();
+    assert_eq!(got, vec![hd.simple().to_string()], "{list}");
+    let (_, item) = app
+        .get(&format!("/Users/{}/Items/{set}", uid.simple()), &token)
+        .await;
+    assert_eq!(item["ChildCount"], 1, "{item}");
+    app.cleanup().await;
+}
