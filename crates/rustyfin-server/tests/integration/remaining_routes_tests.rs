@@ -51,6 +51,14 @@ async fn a_subtitle_track_is_an_hls_playlist_of_its_webvtt() {
         .execute(&app.pool)
         .await
         .unwrap();
+    sqlx::query(
+        "INSERT INTO media_streams (item_id, stream_index, stream_type, codec, is_default) \
+         VALUES ($1, 2, 'Subtitle', 'subrip', false)",
+    )
+    .bind(film)
+    .execute(&app.pool)
+    .await
+    .unwrap();
     let id = film.simple();
     let (status, _, bytes) = app
         .get_bytes(
@@ -66,5 +74,12 @@ async fn a_subtitle_track_is_an_hls_playlist_of_its_webvtt() {
         "{body}"
     );
     assert!(body.trim_end().ends_with("#EXT-X-ENDLIST"), "{body}");
+    let (status, _, _) = app
+        .get_bytes(
+            &format!("/Videos/{id}/{id}/Subtitles/3/subtitles.m3u8"),
+            &token,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "no such track");
     app.cleanup().await;
 }

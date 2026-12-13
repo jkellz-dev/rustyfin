@@ -226,6 +226,13 @@ pub async fn get_subtitle_playlist<D: Data>(
         .find_by_id(file)
         .await?
         .ok_or(ApiError::NotFound)?;
+    let streams = state.data.media_streams().list_by_item(file).await?;
+    if !streams
+        .iter()
+        .any(|s| s.stream_type == "Subtitle" && s.stream_index == stream_index)
+    {
+        return Err(ApiError::NotFound);
+    }
     let seconds = item.runtime_ticks.unwrap_or(0) as f64 / 10_000_000.0;
     let target = seconds.ceil().max(1.0) as u64;
     let key = q
