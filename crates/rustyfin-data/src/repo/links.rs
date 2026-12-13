@@ -1319,7 +1319,9 @@ async fn place_show(pool: &PgPool, v: Uuid, t: Uuid) -> Result<(), sqlx::Error> 
 
     // The show's episodes by (season, number), its own before moved ones;
     // a moved one that now has an own one beside it becomes its version.
-    let episodes: Vec<(Uuid, Option<Uuid>, Option<i32>, Option<String>)> = sqlx::query_as(
+    // (episode, its season, its number, the show it moved from).
+    type Placed = (Uuid, Option<Uuid>, Option<i32>, Option<String>);
+    let episodes: Vec<Placed> = sqlx::query_as(
         "SELECT id, parent_id, index_number, extra_data->>'LocalSeries' FROM media_items \
          WHERE series_id = $1 AND item_type = 'Episode' AND owner_id IS NULL AND link_id IS NULL \
          ORDER BY COALESCE(extra_data ? 'LocalSeries', false), id",
