@@ -78,6 +78,14 @@ pub async fn catalog<D: Data>(
             "since: not a cursor from this feed".into(),
         ));
     }
+    // Removals since it may have been pruned: the friend starts over.
+    if let Some(since) = since.as_deref()
+        && state.data.catalog().cursor_expired("media", since).await?
+    {
+        return Err(ApiError::BadRequest(
+            "since: older than the removals this server keeps; sync again from the start".into(),
+        ));
+    }
     let after = match q.after.filter(|s| !s.is_empty()) {
         Some(a) => Some(
             rustyfin_models::data::parse_catalog_after(&a)

@@ -18,8 +18,8 @@ pub(crate) mod indexer;
 pub(crate) mod query;
 
 use rustyfin_models::data::{
-    Data, MediaItem, MediaItemStore, PeopleStore, Person, SearchError, SearchFeedStore,
-    SearchHealth as BackendHealth, SearchHit, SearchIndex, SyncReport,
+    CatalogStore, Data, MediaItem, MediaItemStore, PeopleStore, Person, SearchError,
+    SearchFeedStore, SearchHealth as BackendHealth, SearchHit, SearchIndex, SyncReport,
 };
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -477,6 +477,12 @@ impl<D: Data> SearchService<D> {
         let Some(cursor) = self.data.search_feed().cursor(uid).await? else {
             return Ok(None);
         };
+        // Removals it has not read may have been pruned: rebuild it whole.
+        let feed = if uid == m.people { "people" } else { "media" };
+        if self.data.catalog().cursor_expired(feed, &cursor).await? {
+            tracing::warn!("Search index {uid} is behind the kept removals; rebuilding it");
+            return Ok(None);
+        }
         if indexer::is_built(&m.client, uid, filters, searchable).await {
             return Ok(Some(cursor));
         }

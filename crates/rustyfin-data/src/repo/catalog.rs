@@ -113,6 +113,59 @@ pub async fn changes(
     })
 }
 
+/// Whether a reader of cursor `since` may have missed pruned removals of
+/// `feed` (`media` or `people`): the newest pruned one is not after its
+/// snapshot's start.
+pub async fn cursor_expired(pool: &PgPool, feed: &str, since: &str) -> Result<bool, sqlx::Error> {
+    if !is_snapshot(since) {
+        return Ok(true);
+    }
+    let expired: Option<bool> = sqlx::query_scalar(
+        "SELECT pruned_xid >= pg_snapshot_xmin($2::text::pg_snapshot) \
+         FROM change_feed_horizon WHERE feed = $1",
+    )
+    .bind(feed)
+    .bind(since)
+    .fetch_optional(pool)
+    .await?;
+    Ok(expired.unwrap_or(false))
+}
+
+/// Forget removals older than `days` days, and move each log's horizon to
+/// the newest one forgotten. Returns (media, people) rows removed.
+pub async fn prune_removals(pool: &PgPool, days: u32) -> Result<(u64, u64), sqlx::Error> {
+    let mut counts = [0_u64; 2];
+    for (i, (feed, table)) in [("media", "media_removals"), ("people", "people_removals")]
+        .into_iter()
+        .enumerate()
+    {
+        let mut tx = pool.begin().await?;
+        // The table names are this function's own constants, never input.
+        let gone: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE removed_at < now() - make_interval(days => $1) \
+             RETURNING removed_xid::text"
+        )))
+        .bind(days as i32)
+        .fetch_all(&mut *tx)
+        .await?;
+        if let Some(newest) = gone.iter().max_by_key(|x| x.parse::<u64>().unwrap_or(0)) {
+            sqlx::query(
+                "INSERT INTO change_feed_horizon (feed, pruned_xid) VALUES ($1, $2::text::xid8) \
+                 ON CONFLICT (feed) DO UPDATE SET pruned_xid = CASE \
+                     WHEN EXCLUDED.pruned_xid > change_feed_horizon.pruned_xid \
+                     THEN EXCLUDED.pruned_xid ELSE change_feed_horizon.pruned_xid END",
+            )
+            .bind(feed)
+            .bind(newest)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        counts[i] = gone.len() as u64;
+    }
+    Ok((counts[0], counts[1]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

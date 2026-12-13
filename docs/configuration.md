@@ -211,6 +211,7 @@ of the same name replaces one, and the rest are kept.
 | `library_scan.library_schedules` | table | `{}` | Per-library overrides, library name to schedule name |
 | `search_reindex.schedule` | `String` | `daily` | Rebuild the search index |
 | `activity_log_prune.schedule`, `.retention_days` | `String`, integer | `daily`, `90` | Drop older activity entries |
+| `change_feed_prune.schedule`, `.retention_days` | `String`, integer | `daily`, `30` | Forget removals older than this from the change feeds; a linked Rustyfin or the search index whose last sync is older syncs again from the start |
 | `session_cleanup.schedule`, `.inactive_days` | `String`, integer | `daily`, `30` | End sessions idle this long |
 | `transcode_temp_cleanup.schedule` | `String` | `daily` | Remove leftover transcode segments |
 | `db_optimize.schedule` | `String` | `weekly` | Postgres maintenance |

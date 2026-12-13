@@ -37,6 +37,17 @@ pub trait CatalogStore {
         after: Option<&(String, uuid::Uuid)>,
         limit: i64,
     ) -> impl Future<Output = DataResult<CatalogPage>> + Send;
+
+    /// Whether removals a reader of cursor `since` has not seen may have been
+    /// pruned (it must start over). `feed` is `media` or `people`.
+    fn cursor_expired(
+        &self,
+        feed: &str,
+        since: &str,
+    ) -> impl Future<Output = DataResult<bool>> + Send;
+
+    /// Forget removals older than `days` days: (media, people) rows removed.
+    fn prune_removals(&self, days: u32) -> impl Future<Output = DataResult<(u64, u64)>> + Send;
 }
 
 /// True for a `pg_snapshot` in its text form (`xmin:xmax:xip,...`).

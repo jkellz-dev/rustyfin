@@ -264,6 +264,16 @@ async fn main() -> anyhow::Result<()> {
 
         task_scheduler
             .register(
+                config.tasks.change_feed_prune.schedule.clone(),
+                Arc::new(rustyfin_services::ChangeFeedPruneTask::new(
+                    data.clone(),
+                    config.tasks.change_feed_prune.retention_days,
+                )),
+            )
+            .await;
+
+        task_scheduler
+            .register(
                 config.tasks.db_optimize.schedule.clone(),
                 Arc::new(rustyfin_services::DatabaseOptimizeTask::new(data.clone())),
             )

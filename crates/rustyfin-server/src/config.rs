@@ -439,6 +439,8 @@ pub struct TasksConfig {
     pub db_optimize: DbOptimizeConfig,
     #[serde(default)]
     pub image_cache_prune: ImageCachePruneConfig,
+    #[serde(default)]
+    pub change_feed_prune: ChangeFeedPruneConfig,
 }
 
 /// The built-in schedules: `daily` at 03:00, `weekly` at 04:00 on Sundays.
@@ -477,6 +479,7 @@ impl Default for TasksConfig {
             transcode_temp_cleanup: TranscodeTempCleanupConfig::default(),
             db_optimize: DbOptimizeConfig::default(),
             image_cache_prune: ImageCachePruneConfig::default(),
+            change_feed_prune: ChangeFeedPruneConfig::default(),
         }
     }
 }
@@ -534,6 +537,30 @@ impl Default for ActivityLogPruneConfig {
         Self {
             schedule: default_maintenance_daily(),
             retention_days: default_retention_days(),
+        }
+    }
+}
+
+/// `[tasks.change_feed_prune]`: removals older than `retention_days` (30)
+/// leave the change feeds; a friend or the search index whose cursor is
+/// older syncs again from the start.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ChangeFeedPruneConfig {
+    #[serde(default = "default_maintenance_daily")]
+    pub schedule: String,
+    #[serde(default = "default_change_feed_days")]
+    pub retention_days: u32,
+}
+
+fn default_change_feed_days() -> u32 {
+    30
+}
+
+impl Default for ChangeFeedPruneConfig {
+    fn default() -> Self {
+        Self {
+            schedule: default_maintenance_daily(),
+            retention_days: default_change_feed_days(),
         }
     }
 }

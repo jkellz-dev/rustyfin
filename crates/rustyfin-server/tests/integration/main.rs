@@ -13,6 +13,7 @@ mod batch2_tests;
 mod batch3_tests;
 mod batch5_tests;
 mod broken_files_tests;
+mod change_feed_prune_tests;
 mod collection_lookup_tests;
 mod collection_tests;
 mod collections_view_tests;

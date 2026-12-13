@@ -1,4 +1,6 @@
-use rustyfin_models::data::{ActivityLogStore, Data, SearchIndex, SessionStore, StatusStore};
+use rustyfin_models::data::{
+    ActivityLogStore, CatalogStore, Data, SearchIndex, SessionStore, StatusStore,
+};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -80,6 +82,57 @@ impl<D: Data> ScheduledTask for ActivityLogPruneTask<D> {
                 deleted,
                 retention_days = self.retention_days,
                 "pruned old activity log entries"
+            );
+        }
+        Ok(())
+    }
+}
+
+// ── ChangeFeedPruneTask ──────────────────────────────────────────────
+
+/// Forget removals older than `retention_days` from the change feeds (the
+/// friends' catalog and the search sync). A reader whose cursor is older
+/// starts over (rustyfin-t88.3).
+pub struct ChangeFeedPruneTask<D> {
+    data: D,
+    retention_days: u32,
+}
+
+impl<D: Data> ChangeFeedPruneTask<D> {
+    pub fn new(data: D, retention_days: u32) -> Self {
+        Self {
+            data,
+            retention_days,
+        }
+    }
+}
+
+#[async_trait]
+impl<D: Data> ScheduledTask for ChangeFeedPruneTask<D> {
+    fn name(&self) -> &str {
+        "change_feed_prune"
+    }
+
+    fn description(&self) -> &str {
+        "Forget old removals from the change feeds"
+    }
+
+    fn category(&self) -> &str {
+        "Maintenance"
+    }
+
+    async fn run(&self) -> anyhow::Result<()> {
+        let (media, people) = self
+            .data
+            .catalog()
+            .prune_removals(self.retention_days)
+            .await?;
+        if media + people > 0 {
+            tracing::info!(
+                media,
+                people,
+                retention_days = self.retention_days,
+                "pruned old change feed removals"
             );
         }
         Ok(())
