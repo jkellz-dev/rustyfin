@@ -269,7 +269,9 @@ pub async fn list_attachments(
     pool: &PgPool,
     item_id: Uuid,
 ) -> Result<Vec<rustyfin_models::data::MediaAttachment>, sqlx::Error> {
-    let rows: Vec<(i32, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+    // (index, codec, file name, MIME type).
+    type Row = (i32, Option<String>, Option<String>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(
         "SELECT attachment_index, codec, file_name, mime_type FROM media_attachments \
          WHERE item_id = $1 ORDER BY attachment_index",
     )
