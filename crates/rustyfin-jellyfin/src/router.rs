@@ -109,6 +109,8 @@ fn routes<D: Data>(state: AppState<D>, observe: fn(Router) -> Router) -> Router 
         .route("/System/Ping", get(system::ping::<D>).post(system::ping::<D>))
         // ── System (auth required) ──────────────────────────────
         .route("/System/Info", get(system::get_info::<D>))
+        .route("/System/Info/Storage", get(system::get_storage::<D>))
+        .route("/Libraries/AvailableOptions", get(libraries::available_options))
         .route("/System/Endpoint", get(system::get_endpoint))
         .route("/System/Stats", get(system::get_stats::<D>))
         .route("/System/Shutdown", post(system::shutdown::<D>))
@@ -397,6 +399,10 @@ fn routes<D: Data>(state: AppState<D>, observe: fn(Router) -> Router) -> Router 
             get(subtitles::get_subtitle_stream_with_source::<D>),
         )
         .route(
+            "/Videos/{itemId}/{mediaSourceId}/Subtitles/{streamIndex}/subtitles.m3u8",
+            get(subtitles::get_subtitle_playlist::<D>),
+        )
+        .route(
             "/Videos/{itemId}/Subtitles/{streamIndex}/Stream.{format}",
             get(subtitles::get_subtitle_stream_format::<D>),
         )
@@ -415,7 +421,10 @@ fn routes<D: Data>(state: AppState<D>, observe: fn(Router) -> Router) -> Router 
             get(devices::get_devices::<D>).delete(devices::delete_device),
         )
         .route("/Devices/Info", get(devices::get_device_info::<D>))
-        .route("/Devices/Options", get(devices::get_device_options::<D>))
+        .route(
+            "/Devices/Options",
+            get(devices::get_device_options::<D>).post(devices::set_device_options::<D>),
+        )
         .route("/Sessions/Logout", post(sessions::logout))
         .route("/Sessions/Capabilities", post(sessions::post_capabilities::<D>))
         .route(

@@ -239,3 +239,56 @@ pub async fn get_log_file(
         Some(_) => Err(ApiError::NotFound),
     }
 }
+
+/// A folder and the space of the file system it is on (Jellyfin 10.11's
+/// `FolderStorageDto`).
+fn folder_storage(path: &std::path::Path) -> serde_json::Value {
+    let (free, used) = rustyfin_media::disk::space(path).unwrap_or((0, 0));
+    serde_json::json!({
+        "Path": path.display().to_string(),
+        "FreeSpace": free,
+        "UsedSpace": used,
+        "StorageType": null,
+        "DeviceId": null,
+    })
+}
+
+/// `GET /System/Info/Storage` (Jellyfin 10.11's dashboard): the space of the
+/// server's folders and of each library's. Administrators only. Rustyfin has
+/// no program data, web or log folder of its own on disk: those name the
+/// working folder.
+pub async fn get_storage<D: Data>(
+    State(state): State<AppState<D>>,
+    _admin: AdminUser,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let here = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("/"));
+    let libraries: Vec<serde_json::Value> = state
+        .data
+        .libraries()
+        .list_all()
+        .await?
+        .into_iter()
+        .map(|lib| {
+            serde_json::json!({
+                "Id": lib.id.simple().to_string(),
+                "Name": lib.name,
+                "Folders": lib
+                    .paths
+                    .iter()
+                    .map(|p| folder_storage(std::path::Path::new(p)))
+                    .collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let images = folder_storage(&state.image_cache_dir);
+    Ok(Json(serde_json::json!({
+        "ProgramDataFolder": folder_storage(&here),
+        "WebFolder": folder_storage(&here),
+        "ImageCacheFolder": images.clone(),
+        "CacheFolder": images.clone(),
+        "LogFolder": folder_storage(&here),
+        "InternalMetadataFolder": images,
+        "TranscodingTempFolder": folder_storage(&state.transcode_manager.temp_base),
+        "Libraries": libraries,
+    })))
+}

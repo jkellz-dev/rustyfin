@@ -6,9 +6,9 @@ Rustyfin serves it, which parity case files ask it, and the design boundary that
 leaves it out, if one does (roadmap.md, "Design Boundaries").
 
 - Jellyfin routes: 426
-- Served by Rustyfin: 275
-- Missing: 64
-- Outside a design boundary: 87
+- Served by Rustyfin: 279
+- Missing: 6
+- Outside a design boundary: 141
 - Asked by a parity case: 122
 - Served but asked by no case: 149
 
@@ -51,10 +51,10 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 
 | Route | Status | Cases | Auth | Note |
 | --- | --- | --- | --- | --- |
-| `GET /Backup` | missing | - | RequiresElevation | only v12.4 |
-| `POST /Backup/Create` | missing | - | RequiresElevation | only v12.4 |
-| `GET /Backup/Manifest` | missing | - | RequiresElevation | only v12.4 |
-| `POST /Backup/Restore` | missing | - | RequiresElevation | only v12.4 |
+| `GET /Backup` | boundary | - | RequiresElevation | only v12.4; no backups: the database and config file are backed up outside |
+| `POST /Backup/Create` | boundary | - | RequiresElevation | only v12.4; no backups: the database and config file are backed up outside |
+| `GET /Backup/Manifest` | boundary | - | RequiresElevation | only v12.4; no backups: the database and config file are backed up outside |
+| `POST /Backup/Restore` | boundary | - | RequiresElevation | only v12.4; no backups: the database and config file are backed up outside |
 
 ## Branding
 
@@ -115,7 +115,7 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 | `GET /Devices` | served | admin, detail, media, mix, names | RequiresElevation |  |
 | `GET /Devices/Info` | served | admin | RequiresElevation |  |
 | `GET /Devices/Options` | served | - | RequiresElevation |  |
-| `POST /Devices/Options` | missing | - | RequiresElevation |  |
+| `POST /Devices/Options` | served | - | RequiresElevation |  |
 
 ## DisplayPreferences
 
@@ -142,12 +142,12 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 
 | Route | Status | Cases | Auth | Note |
 | --- | --- | --- | --- | --- |
-| `GET /Environment/DefaultDirectoryBrowser` | missing | admin | FirstTimeSetupOrElevated |  |
-| `GET /Environment/DirectoryContents` | served | - | FirstTimeSetupOrElevated |  |
-| `GET /Environment/Drives` | missing | admin | FirstTimeSetupOrElevated |  |
-| `GET /Environment/NetworkShares` | missing | - | FirstTimeSetupOrElevated | obsolete; only v10.10.7 |
-| `GET /Environment/ParentPath` | missing | admin | FirstTimeSetupOrElevated |  |
-| `POST /Environment/ValidatePath` | missing | - | FirstTimeSetupOrElevated |  |
+| `GET /Environment/DefaultDirectoryBrowser` | boundary | admin | FirstTimeSetupOrElevated | no folder browser: libraries are set in the config file |
+| `GET /Environment/DirectoryContents` | served | - | FirstTimeSetupOrElevated | no folder browser: libraries are set in the config file |
+| `GET /Environment/Drives` | boundary | admin | FirstTimeSetupOrElevated | no folder browser: libraries are set in the config file |
+| `GET /Environment/NetworkShares` | boundary | - | FirstTimeSetupOrElevated | obsolete; only v10.10.7; no folder browser: libraries are set in the config file |
+| `GET /Environment/ParentPath` | boundary | admin | FirstTimeSetupOrElevated | no folder browser: libraries are set in the config file |
+| `POST /Environment/ValidatePath` | boundary | - | FirstTimeSetupOrElevated | no folder browser: libraries are set in the config file |
 
 ## Filter
 
@@ -210,18 +210,18 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 | `HEAD /Studios/{name}/Images/{imageType}` | served | - | anonymous |  |
 | `GET /Studios/{name}/Images/{imageType}/{imageIndex}` | served | - | anonymous |  |
 | `HEAD /Studios/{name}/Images/{imageType}/{imageIndex}` | served | - | anonymous |  |
-| `DELETE /UserImage` | missing | - | Default |  |
+| `DELETE /UserImage` | boundary | - | Default | forward auth: a user's picture comes from the proxy (user_image_url_template) |
 | `GET /UserImage` | served | media | anonymous |  |
 | `HEAD /UserImage` | served | - | anonymous |  |
-| `POST /UserImage` | missing | - | Default |  |
-| `DELETE /Users/{userId}/Images/{imageType}` | served | - | Default | obsolete |
+| `POST /UserImage` | boundary | - | Default | forward auth: a user's picture comes from the proxy (user_image_url_template) |
+| `DELETE /Users/{userId}/Images/{imageType}` | served | - | Default | obsolete; forward auth: a user's picture comes from the proxy (user_image_url_template) |
 | `GET /Users/{userId}/Images/{imageType}` | served | - | anonymous | obsolete |
 | `HEAD /Users/{userId}/Images/{imageType}` | served | - | anonymous | obsolete |
-| `POST /Users/{userId}/Images/{imageType}` | served | - | Default | obsolete |
-| `DELETE /Users/{userId}/Images/{imageType}/{index}` | missing | - | Default | obsolete |
+| `POST /Users/{userId}/Images/{imageType}` | served | - | Default | obsolete; forward auth: a user's picture comes from the proxy (user_image_url_template) |
+| `DELETE /Users/{userId}/Images/{imageType}/{index}` | boundary | - | Default | obsolete; forward auth: a user's picture comes from the proxy (user_image_url_template) |
 | `GET /Users/{userId}/Images/{imageType}/{imageIndex}` | served | - | anonymous | obsolete |
 | `HEAD /Users/{userId}/Images/{imageType}/{imageIndex}` | served | - | anonymous | obsolete |
-| `POST /Users/{userId}/Images/{imageType}/{index}` | missing | - | Default | obsolete |
+| `POST /Users/{userId}/Images/{imageType}/{index}` | boundary | - | Default | obsolete; forward auth: a user's picture comes from the proxy (user_image_url_template) |
 
 ## InstantMix
 
@@ -242,15 +242,15 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 | --- | --- | --- | --- | --- |
 | `POST /Items/RemoteSearch/Apply/{itemId}` | boundary | - | RequiresElevation | the server never writes to media (metadata is rustyfin-meta's) |
 | `POST /Items/RemoteSearch/Book` | boundary | - | Default | no book libraries |
-| `POST /Items/RemoteSearch/BoxSet` | missing | - | Default |  |
-| `POST /Items/RemoteSearch/Movie` | missing | - | Default |  |
-| `POST /Items/RemoteSearch/MusicAlbum` | missing | - | Default |  |
-| `POST /Items/RemoteSearch/MusicArtist` | missing | - | Default |  |
-| `POST /Items/RemoteSearch/MusicVideo` | missing | - | Default |  |
-| `POST /Items/RemoteSearch/Person` | missing | - | RequiresElevation |  |
-| `POST /Items/RemoteSearch/Series` | missing | - | Default |  |
-| `POST /Items/RemoteSearch/Trailer` | missing | - | Default |  |
-| `GET /Items/{itemId}/ExternalIdInfos` | missing | detail | RequiresElevation |  |
+| `POST /Items/RemoteSearch/BoxSet` | boundary | - | Default | no metadata editor: metadata is rustyfin-meta's |
+| `POST /Items/RemoteSearch/Movie` | boundary | - | Default | no metadata editor: metadata is rustyfin-meta's |
+| `POST /Items/RemoteSearch/MusicAlbum` | boundary | - | Default | no metadata editor: metadata is rustyfin-meta's |
+| `POST /Items/RemoteSearch/MusicArtist` | boundary | - | Default | no metadata editor: metadata is rustyfin-meta's |
+| `POST /Items/RemoteSearch/MusicVideo` | boundary | - | Default | no metadata editor: metadata is rustyfin-meta's |
+| `POST /Items/RemoteSearch/Person` | boundary | - | RequiresElevation | no metadata editor: metadata is rustyfin-meta's |
+| `POST /Items/RemoteSearch/Series` | boundary | - | Default | no metadata editor: metadata is rustyfin-meta's |
+| `POST /Items/RemoteSearch/Trailer` | boundary | - | Default | no metadata editor: metadata is rustyfin-meta's |
+| `GET /Items/{itemId}/ExternalIdInfos` | boundary | detail | RequiresElevation | no metadata editor: metadata is rustyfin-meta's |
 
 ## ItemRefresh
 
@@ -264,7 +264,7 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 | --- | --- | --- | --- | --- |
 | `POST /Items/{itemId}` | boundary | - | RequiresElevation | the server never writes to media (metadata edits are rustyfin-meta's) |
 | `POST /Items/{itemId}/ContentType` | boundary | - | RequiresElevation | the server never writes to media |
-| `GET /Items/{itemId}/MetadataEditor` | missing | detail | RequiresElevation |  |
+| `GET /Items/{itemId}/MetadataEditor` | boundary | detail | RequiresElevation | no metadata editor: metadata is rustyfin-meta's |
 
 ## Items
 
@@ -297,7 +297,7 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 | `GET /Items/{itemId}/ThemeMedia` | served | browse | Default |  |
 | `GET /Items/{itemId}/ThemeSongs` | served | detail | Default |  |
 | `GET /Items/{itemId}/ThemeVideos` | served | detail | Default |  |
-| `GET /Libraries/AvailableOptions` | missing | detail | FirstTimeSetupOrDefault |  |
+| `GET /Libraries/AvailableOptions` | served | detail | FirstTimeSetupOrDefault |  |
 | `POST /Library/Media/Updated` | served | - | Default |  |
 | `GET /Library/MediaFolders` | served | library | RequiresElevation |  |
 | `POST /Library/Movies/Added` | served | - | Default |  |
@@ -385,9 +385,9 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 | `DELETE /Audio/{itemId}/Lyrics` | boundary | - | LyricManagement | the server never writes to media (lyrics files) |
 | `GET /Audio/{itemId}/Lyrics` | served | plezy | Default |  |
 | `POST /Audio/{itemId}/Lyrics` | boundary | - | LyricManagement | the server never writes to media (lyrics files) |
-| `GET /Audio/{itemId}/RemoteSearch/Lyrics` | missing | admin | LyricManagement |  |
+| `GET /Audio/{itemId}/RemoteSearch/Lyrics` | boundary | admin | LyricManagement | no metadata editor: lyrics are rustyfin-meta's (LRCLIB) |
 | `POST /Audio/{itemId}/RemoteSearch/Lyrics/{lyricId}` | boundary | - | LyricManagement | the server never writes to media (lyrics files) |
-| `GET /Providers/Lyrics/{lyricId}` | missing | - | LyricManagement |  |
+| `GET /Providers/Lyrics/{lyricId}` | boundary | - | LyricManagement | no metadata editor: lyrics are rustyfin-meta's (LRCLIB) |
 
 ## MediaInfo
 
@@ -499,9 +499,9 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 
 | Route | Status | Cases | Auth | Note |
 | --- | --- | --- | --- | --- |
-| `GET /Items/{itemId}/RemoteImages` | missing | - | Default |  |
+| `GET /Items/{itemId}/RemoteImages` | boundary | - | Default | no metadata editor: art is rustyfin-meta's |
 | `POST /Items/{itemId}/RemoteImages/Download` | boundary | - | RequiresElevation | the server never writes to media (art is rustyfin-meta's) |
-| `GET /Items/{itemId}/RemoteImages/Providers` | missing | detail | Default |  |
+| `GET /Items/{itemId}/RemoteImages/Providers` | boundary | detail | Default | no metadata editor: art is rustyfin-meta's |
 
 ## ScheduledTasks
 
@@ -511,7 +511,7 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 | `DELETE /ScheduledTasks/Running/{taskId}` | served | - | RequiresElevation |  |
 | `POST /ScheduledTasks/Running/{taskId}` | served | - | RequiresElevation |  |
 | `GET /ScheduledTasks/{taskId}` | served | admin | RequiresElevation |  |
-| `POST /ScheduledTasks/{taskId}/Triggers` | missing | - | RequiresElevation |  |
+| `POST /ScheduledTasks/{taskId}/Triggers` | boundary | - | RequiresElevation | configuration is a read-only file (task schedules) |
 
 ## Search
 
@@ -567,11 +567,11 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 | `GET /FallbackFont/Fonts/{name}` | served | - | Default |  |
 | `GET /Items/{itemId}/RemoteSearch/Subtitles/{language}` | served | - | SubtitleManagement |  |
 | `POST /Items/{itemId}/RemoteSearch/Subtitles/{subtitleId}` | served | - | SubtitleManagement |  |
-| `GET /Providers/Subtitles/Subtitles/{subtitleId}` | missing | - | SubtitleManagement |  |
+| `GET /Providers/Subtitles/Subtitles/{subtitleId}` | boundary | - | SubtitleManagement | no metadata editor: subtitles are files beside the media |
 | `POST /Videos/{itemId}/Subtitles` | boundary | - | SubtitleManagement | the server never writes to media (subtitle files) |
 | `DELETE /Videos/{itemId}/Subtitles/{index}` | boundary | - | RequiresElevation | the server never writes to media (subtitle files) |
 | `GET /Videos/{routeItemId}/{routeMediaSourceId}/Subtitles/{routeIndex}/Stream.{routeFormat}` | served | - | anonymous |  |
-| `GET /Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/subtitles.m3u8` | missing | - | Default |  |
+| `GET /Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/subtitles.m3u8` | served | - | Default |  |
 | `GET /Videos/{routeItemId}/{routeMediaSourceId}/Subtitles/{routeIndex}/{routeStartPositionTicks}/Stream.{routeFormat}` | served | - | anonymous |  |
 
 ## Suggestions
@@ -585,28 +585,28 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 
 | Route | Status | Cases | Auth | Note |
 | --- | --- | --- | --- | --- |
-| `POST /SyncPlay/Buffering` | missing | - | SyncPlayIsInGroup |  |
-| `POST /SyncPlay/Join` | missing | - | SyncPlayJoinGroup |  |
-| `POST /SyncPlay/Leave` | missing | - | SyncPlayIsInGroup |  |
-| `GET /SyncPlay/List` | missing | - | SyncPlayJoinGroup |  |
-| `POST /SyncPlay/MovePlaylistItem` | missing | - | SyncPlayIsInGroup |  |
-| `POST /SyncPlay/New` | missing | - | SyncPlayCreateGroup |  |
-| `POST /SyncPlay/NextItem` | missing | - | SyncPlayIsInGroup |  |
-| `POST /SyncPlay/Pause` | missing | - | SyncPlayIsInGroup |  |
-| `POST /SyncPlay/Ping` | missing | - | SyncPlayHasAccess |  |
-| `POST /SyncPlay/PreviousItem` | missing | - | SyncPlayIsInGroup |  |
-| `POST /SyncPlay/Queue` | missing | - | SyncPlayIsInGroup |  |
-| `POST /SyncPlay/Ready` | missing | - | SyncPlayIsInGroup |  |
-| `POST /SyncPlay/RemoveFromPlaylist` | missing | - | SyncPlayIsInGroup |  |
-| `POST /SyncPlay/Seek` | missing | - | SyncPlayIsInGroup |  |
-| `POST /SyncPlay/SetIgnoreWait` | missing | - | SyncPlayIsInGroup |  |
-| `POST /SyncPlay/SetNewQueue` | missing | - | SyncPlayIsInGroup |  |
-| `POST /SyncPlay/SetPlaylistItem` | missing | - | SyncPlayIsInGroup |  |
-| `POST /SyncPlay/SetRepeatMode` | missing | - | SyncPlayIsInGroup |  |
-| `POST /SyncPlay/SetShuffleMode` | missing | - | SyncPlayIsInGroup |  |
-| `POST /SyncPlay/Stop` | missing | - | SyncPlayIsInGroup |  |
-| `POST /SyncPlay/Unpause` | missing | - | SyncPlayIsInGroup |  |
-| `GET /SyncPlay/{id:guid}` | missing | - | SyncPlayJoinGroup | only v12.4 |
+| `POST /SyncPlay/Buffering` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/Join` | boundary | - | SyncPlayJoinGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/Leave` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `GET /SyncPlay/List` | boundary | - | SyncPlayJoinGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/MovePlaylistItem` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/New` | boundary | - | SyncPlayCreateGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/NextItem` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/Pause` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/Ping` | boundary | - | SyncPlayHasAccess | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/PreviousItem` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/Queue` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/Ready` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/RemoveFromPlaylist` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/Seek` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/SetIgnoreWait` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/SetNewQueue` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/SetPlaylistItem` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/SetRepeatMode` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/SetShuffleMode` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/Stop` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `POST /SyncPlay/Unpause` | boundary | - | SyncPlayIsInGroup | SyncPlay is roadmap 15b |
+| `GET /SyncPlay/{id:guid}` | boundary | - | SyncPlayJoinGroup | only v12.4; SyncPlay is roadmap 15b |
 
 ## System
 
@@ -615,7 +615,7 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 | `GET /System/Endpoint` | served | system | Default |  |
 | `GET /System/Info` | served | system | FirstTimeSetupOrIgnoreParentalControl |  |
 | `GET /System/Info/Public` | served | system | anonymous |  |
-| `GET /System/Info/Storage` | missing | - | RequiresElevation | only v12.4 |
+| `GET /System/Info/Storage` | served | - | RequiresElevation | only v12.4 |
 | `GET /System/Logs` | served | admin | RequiresElevation |  |
 | `GET /System/Logs/Log` | served | - | RequiresElevation |  |
 | `GET /System/Ping` | served | system | anonymous |  |
@@ -676,7 +676,7 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 | `GET /Users/Public` | served | admin | anonymous |  |
 | `DELETE /Users/{userId}` | served | - | RequiresElevation |  |
 | `GET /Users/{userId}` | served | users | IgnoreParentalControl |  |
-| `POST /Users/{userId}` | missing | - | Default | obsolete |
+| `POST /Users/{userId}` | boundary | - | Default | obsolete; forward auth: a user's name comes from the proxy |
 | `POST /Users/{userId}/Authenticate` | boundary | - | anonymous | obsolete; forward auth: Rustyfin never checks a password |
 | `POST /Users/{userId}/Configuration` | served | - | Default | obsolete |
 | `POST /Users/{userId}/EasyPassword` | served | - | Default | obsolete; only v10.10.7; forward auth: Rustyfin never holds or checks a password |
@@ -727,9 +727,9 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 
 | Route | Status | Cases | Auth | Note |
 | --- | --- | --- | --- | --- |
-| `POST /Videos/MergeVersions` | missing | - | RequiresElevation |  |
+| `POST /Videos/MergeVersions` | boundary | - | RequiresElevation | versions are grouped from file names and provider ids, not by hand |
 | `GET /Videos/{itemId}/AdditionalParts` | served | media | Default |  |
-| `DELETE /Videos/{itemId}/AlternateSources` | missing | - | RequiresElevation |  |
+| `DELETE /Videos/{itemId}/AlternateSources` | boundary | - | RequiresElevation | versions are grouped from file names and provider ids, not by hand |
 | `GET /Videos/{itemId}/stream` | served | media | anonymous |  |
 | `HEAD /Videos/{itemId}/stream` | served | media | anonymous |  |
 | `GET /Videos/{itemId}/stream.{container}` | served | - | anonymous |  |

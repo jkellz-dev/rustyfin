@@ -99,6 +99,19 @@ pub trait SessionStore {
         user_id: Option<uuid::Uuid>,
     ) -> impl Future<Output = DataResult<Vec<Device>>> + Send;
 
+    /// The name an administrator gave a device, if any.
+    fn device_custom_name(
+        &self,
+        device_id: &str,
+    ) -> impl Future<Output = DataResult<Option<String>>> + Send;
+
+    /// Name a device (`None` or empty: its own name again).
+    fn set_device_custom_name(
+        &self,
+        device_id: &str,
+        name: Option<&str>,
+    ) -> impl Future<Output = DataResult<()>> + Send;
+
     /// Sign a device out: end its active sessions. Returns their ids.
     fn deactivate_device(
         &self,

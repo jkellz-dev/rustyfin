@@ -231,9 +231,11 @@ impl From<DeviceRecord> for Device {
 pub async fn devices(pool: &PgPool, user_id: Option<Uuid>) -> Result<Vec<DeviceRow>, sqlx::Error> {
     sqlx::query_as::<_, DeviceRecord>(
         "SELECT * FROM ( \
-           SELECT DISTINCT ON (s.device_id, s.user_id) s.device_id, s.device_name, s.app_name, \
+           SELECT DISTINCT ON (s.device_id, s.user_id) s.device_id, \
+                  COALESCE(NULLIF(o.custom_name, ''), s.device_name) AS device_name, s.app_name, \
                   s.app_version, s.user_id, u.username AS user_name, s.last_activity \
            FROM sessions s JOIN users u ON u.id = s.user_id \
+           LEFT JOIN device_options o ON o.device_id = s.device_id \
            WHERE s.is_active AND ($1::uuid IS NULL OR s.user_id = $1) \
            ORDER BY s.device_id, s.user_id, s.last_activity DESC \
          ) d ORDER BY last_activity DESC",
@@ -242,6 +244,35 @@ pub async fn devices(pool: &PgPool, user_id: Option<Uuid>) -> Result<Vec<DeviceR
     .fetch_all(pool)
     .await
     .map(all)
+}
+
+/// The name an administrator gave a device, if any.
+pub async fn device_custom_name(
+    pool: &PgPool,
+    device_id: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT custom_name FROM device_options WHERE device_id = $1")
+        .bind(device_id)
+        .fetch_optional(pool)
+        .await
+        .map(Option::flatten)
+}
+
+/// Name a device (`None` or empty: its own name again).
+pub async fn set_device_custom_name(
+    pool: &PgPool,
+    device_id: &str,
+    name: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO device_options (device_id, custom_name) VALUES ($1, NULLIF($2, '')) \
+         ON CONFLICT (device_id) DO UPDATE SET custom_name = EXCLUDED.custom_name",
+    )
+    .bind(device_id)
+    .bind(name)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Sign a device out: end its active sessions. Returns their ids.

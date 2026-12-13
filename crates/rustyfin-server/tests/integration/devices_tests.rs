@@ -107,3 +107,60 @@ async fn signing_out_an_unknown_device_is_the_same_no_op() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     app.cleanup().await;
 }
+
+/// An administrator names a device; the list shows that name, and an empty
+/// name gives it its own back (`POST /Devices/Options`, rustyfin-oa9.1).
+#[tokio::test]
+async fn an_admin_names_a_device() {
+    let app = common::TestApp::new().await;
+    let (_, admin) = app.create_user("admin", true).await;
+    let (viewer, token) = app.create_user("viewer", false).await;
+    sign_in(&app, viewer, "tv-1", "Apple TV", "Plezy tvOS").await;
+    let name = |body: &Value| {
+        body["Items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["Id"] == "tv-1")
+            .map(|d| d["Name"].as_str().unwrap().to_string())
+    };
+
+    let (status, _) = app
+        .post(
+            "/Devices/Options?id=tv-1",
+            &serde_json::json!({"CustomName": "Den"}),
+            &token,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "viewers may not");
+    let (status, body) = app
+        .post(
+            "/Devices/Options?id=tv-1",
+            &serde_json::json!({"CustomName": "Den"}),
+            &admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (_, options) = app.get("/Devices/Options?id=tv-1", &admin).await;
+    assert_eq!(options["CustomName"], "Den", "{options}");
+    let (_, list) = app.get(&format!("/Devices?UserId={viewer}"), &admin).await;
+    assert_eq!(name(&list).as_deref(), Some("Den"), "{list}");
+
+    app.post(
+        "/Devices/Options?id=tv-1",
+        &serde_json::json!({"CustomName": ""}),
+        &admin,
+    )
+    .await;
+    let (_, list) = app.get(&format!("/Devices?UserId={viewer}"), &admin).await;
+    assert_eq!(name(&list).as_deref(), Some("Apple TV"), "{list}");
+    let (status, _) = app
+        .post(
+            "/Devices/Options?id=nope",
+            &serde_json::json!({"CustomName": "x"}),
+            &admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    app.cleanup().await;
+}

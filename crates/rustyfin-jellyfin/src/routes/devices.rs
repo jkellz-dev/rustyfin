@@ -132,9 +132,34 @@ pub async fn get_device_options<D: Data>(
     Query(q): Query<DeviceIdQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let device = one_device(&state, &q.id).await?;
+    let custom = state.data.sessions().device_custom_name(&device.id).await?;
     Ok(Json(serde_json::json!({
         "Id": 0,
         "DeviceId": device.id,
-        "CustomName": null,
+        "CustomName": custom,
     })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct DeviceOptionsBody {
+    #[serde(default)]
+    pub custom_name: Option<String>,
+}
+
+/// `POST /Devices/Options?id=`: name a device for the dashboard (an empty
+/// name gives it its own back). Administrators only.
+pub async fn set_device_options<D: Data>(
+    State(state): State<AppState<D>>,
+    _admin: AdminUser,
+    Query(q): Query<DeviceIdQuery>,
+    Json(body): Json<DeviceOptionsBody>,
+) -> Result<StatusCode, ApiError> {
+    one_device(&state, &q.id).await?;
+    state
+        .data
+        .sessions()
+        .set_device_custom_name(&q.id, body.custom_name.as_deref().map(str::trim))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }

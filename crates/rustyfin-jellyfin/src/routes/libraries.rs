@@ -729,3 +729,19 @@ pub async fn update_library_options<D: Data>(
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+/// `GET /Libraries/AvailableOptions`: what a library could be set to use.
+/// Libraries are set in the config file and Rustyfin has no plugins, so
+/// this lists only the NFO reader it always uses; the rest are empty.
+pub async fn available_options(
+    _auth: crate::auth::middleware::AuthenticatedUser,
+) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "MetadataSavers": [],
+        "MetadataReaders": [{"Name": "Nfo", "DefaultEnabled": true}],
+        "SubtitleFetchers": [],
+        "LyricFetchers": [],
+        "MediaSegmentProviders": [],
+        "TypeOptions": [],
+    }))
+}

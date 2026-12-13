@@ -54,6 +54,22 @@ BOUNDARIES = [
     (r"POST", r"/audio/{}/remotesearch/lyrics/{}", "the server never writes to media (lyrics files)"),
     (r"POST|DELETE", r"/videos/{}/subtitles(/{})?", "the server never writes to media (subtitle files)"),
     (r"DELETE", r"/items(/{})?", "the server never deletes media"),
+    # Not served on purpose (owner, 2026-11-22; roadmap 11h).
+    (r".*", r"/environment/.*", "no folder browser: libraries are set in the config file"),
+    (r".*", r"/backup(/.*)?", "no backups: the database and config file are backed up outside"),
+    (r".*", r"/syncplay(/.*)?", "SyncPlay is roadmap 15b"),
+    (r".*", r"/items/remotesearch/.*|/items/{}/externalidinfos|/items/{}/metadataeditor",
+     "no metadata editor: metadata is rustyfin-meta's"),
+    (r"GET", r"/items/{}/remoteimages(/providers)?", "no metadata editor: art is rustyfin-meta's"),
+    (r"GET", r"/audio/{}/remotesearch/lyrics|/providers/lyrics/{}",
+     "no metadata editor: lyrics are rustyfin-meta's (LRCLIB)"),
+    (r"GET", r"/providers/subtitles/subtitles/{}", "no metadata editor: subtitles are files beside the media"),
+    (r"POST", r"/scheduledtasks/{}/triggers", "configuration is a read-only file (task schedules)"),
+    (r"POST|DELETE", r"/videos/mergeversions|/videos/{}/alternatesources",
+     "versions are grouped from file names and provider ids, not by hand"),
+    (r"POST", r"/users/{}", "forward auth: a user's name comes from the proxy"),
+    (r"POST|DELETE", r"/userimage|/users/{}/images/{}(/{})?",
+     "forward auth: a user's picture comes from the proxy (user_image_url_template)"),
 ]
 
 

@@ -74,6 +74,16 @@ impl SessionStore for PgSessions {
         repo::devices(&self.pool, user_id).await.data()
     }
 
+    async fn device_custom_name(&self, device_id: &str) -> DataResult<Option<String>> {
+        repo::device_custom_name(&self.pool, device_id).await.data()
+    }
+
+    async fn set_device_custom_name(&self, device_id: &str, name: Option<&str>) -> DataResult<()> {
+        repo::set_device_custom_name(&self.pool, device_id, name)
+            .await
+            .data()
+    }
+
     async fn deactivate_device(&self, device_id: &str) -> DataResult<Vec<uuid::Uuid>> {
         repo::deactivate_device(&self.pool, device_id).await.data()
     }

@@ -201,3 +201,49 @@ async fn serve_subtitle<D: Data>(
         .body(Body::from(content))
         .unwrap())
 }
+
+#[derive(Debug, serde::Deserialize, Default)]
+pub struct SubtitlePlaylistQuery {
+    #[serde(rename = "api_key", alias = "ApiKey")]
+    pub api_key: Option<String>,
+}
+
+/// `GET /Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/subtitles.m3u8`:
+/// the track as an HLS subtitle playlist, for players that take subtitles
+/// with an HLS stream. One segment, the whole WebVTT file (Jellyfin cuts it
+/// into segments; one is as valid and the file is served whole anyway).
+pub async fn get_subtitle_playlist<D: Data>(
+    State(state): State<AppState<D>>,
+    auth: AuthenticatedUser,
+    Path((item_id, media_source_id, stream_index)): Path<(Uuid, String, i32)>,
+    axum::extract::Query(q): axum::extract::Query<SubtitlePlaylistQuery>,
+) -> Result<Response, ApiError> {
+    super::access::require_item_access(&state, auth.user_id, item_id).await?;
+    let file = super::versions::source_item(&state, item_id, Some(&media_source_id)).await?;
+    let item = state
+        .data
+        .media_items()
+        .find_by_id(file)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let seconds = item.runtime_ticks.unwrap_or(0) as f64 / 10_000_000.0;
+    let target = seconds.ceil().max(1.0) as u64;
+    let key = q
+        .api_key
+        .map(|k| {
+            format!(
+                "?api_key={}",
+                rustyfin_media::transcode::names::encode_query_value(&k)
+            )
+        })
+        .unwrap_or_default();
+    let body = format!(
+        "#EXTM3U\n#EXT-X-TARGETDURATION:{target}\n#EXT-X-VERSION:3\n#EXT-X-MEDIA-SEQUENCE:0\n\
+         #EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:{seconds:.6},\nStream.vtt{key}\n#EXT-X-ENDLIST\n"
+    );
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/x-mpegURL")
+        .body(Body::from(body))
+        .map_err(|e| ApiError::Internal(e.to_string()))
+}

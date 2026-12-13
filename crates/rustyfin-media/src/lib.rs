@@ -5,6 +5,7 @@
 //! serves files with HTTP ranges; [`image_processing`] resizes artwork.
 
 pub mod audio_probe;
+pub mod disk;
 pub mod image_processing;
 pub mod probe;
 pub mod quality;
