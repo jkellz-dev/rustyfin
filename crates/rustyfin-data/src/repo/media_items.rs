@@ -814,12 +814,53 @@ pub async fn list_film_paths(
     .await
 }
 
+/// Before titles in `gone` are deleted: a title with another copy of its
+/// own that stays (a second file, or one in another folder) is not lost with
+/// it. The best staying copy becomes the title, the other copies move under
+/// it, and users keep what they had (watched, position, favourite).
+/// Otherwise the copies would cascade away with the title.
+pub async fn keep_other_copies(pool: &PgPool, gone: &[Uuid]) -> Result<(), sqlx::Error> {
+    if gone.is_empty() {
+        return Ok(());
+    }
+    let heirs: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT ON (v.owner_id) v.owner_id, v.id FROM media_items v \
+         WHERE v.owner_id = ANY($1) AND v.extra_type = 'Version' AND v.link_id IS NULL \
+           AND v.path IS NOT NULL AND NOT (v.id = ANY($1)) \
+         ORDER BY v.owner_id, v.height DESC NULLS LAST, v.size DESC NULLS LAST, v.id",
+    )
+    .bind(gone)
+    .fetch_all(pool)
+    .await?;
+    if heirs.is_empty() {
+        return Ok(());
+    }
+    let old: Vec<Uuid> = heirs.iter().map(|h| h.0).collect();
+    let new: Vec<Uuid> = heirs.iter().map(|h| h.1).collect();
+    sqlx::query("UPDATE media_items SET owner_id = NULL, extra_type = NULL WHERE id = ANY($1)")
+        .bind(&new)
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "UPDATE media_items m SET owner_id = h.new FROM unnest($1::uuid[], $2::uuid[]) AS h(old, new) \
+         WHERE m.owner_id = h.old AND m.extra_type = 'Version' AND NOT (m.id = ANY($3))",
+    )
+    .bind(&old)
+    .bind(&new)
+    .bind(gone)
+    .execute(pool)
+    .await?;
+    super::links::move_user_data(pool, &heirs).await
+}
+
 /// Delete the items in `ids`; their children, streams, images and user data
-/// cascade. Returns how many rows the statement removed directly.
+/// cascade, except copies of a title that stay ([`keep_other_copies`]).
+/// Returns how many rows the statement removed directly.
 pub async fn delete_ids(pool: &PgPool, ids: &[Uuid]) -> Result<u64, sqlx::Error> {
     if ids.is_empty() {
         return Ok(0);
     }
+    keep_other_copies(pool, ids).await?;
     let done = sqlx::query("DELETE FROM media_items WHERE id = ANY($1)")
         .bind(ids)
         .execute(pool)
@@ -854,11 +895,11 @@ pub async fn delete_empty_pathless_folders(
 
 /// Delete the item for this file; `false` when there was none.
 pub async fn delete_by_path(pool: &PgPool, path: &str) -> Result<bool, sqlx::Error> {
-    let result = sqlx::query("DELETE FROM media_items WHERE path = $1")
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM media_items WHERE path = $1")
         .bind(path)
-        .execute(pool)
+        .fetch_all(pool)
         .await?;
-    Ok(result.rows_affected() > 0)
+    Ok(delete_ids(pool, &ids).await? > 0)
 }
 
 /// Delete the item at `path` and every item under it (a folder that is gone:
@@ -872,12 +913,13 @@ pub async fn delete_under_path(pool: &PgPool, path: &str) -> Result<u64, sqlx::E
             .replace('%', "\\%")
             .replace('_', "\\_")
     );
-    let result = sqlx::query("DELETE FROM media_items WHERE path = $1 OR path LIKE $2")
-        .bind(folder)
-        .bind(pattern)
-        .execute(pool)
-        .await?;
-    Ok(result.rows_affected())
+    let ids: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM media_items WHERE path = $1 OR path LIKE $2")
+            .bind(folder)
+            .bind(pattern)
+            .fetch_all(pool)
+            .await?;
+    delete_ids(pool, &ids).await
 }
 
 /// Delete a library's `item_type` folders whose directory is inside another

@@ -1,0 +1,131 @@
+//! A film's copies in different folders of one library are one title (owner,
+//! 2026-12-12: the archive folder listed every film twice).
+use crate::common;
+
+use rustyfin_data::repo::{links, media_items};
+use uuid::Uuid;
+
+async fn film(app: &common::TestApp, lib: Uuid, path: &str, ids: &str, height: i32) -> Uuid {
+    let id = app
+        .create_media_item("Rare Exports", "Movie", lib, None)
+        .await;
+    sqlx::query("UPDATE media_items SET path = $2, external_ids = $3, height = $4 WHERE id = $1")
+        .bind(id)
+        .bind(path)
+        .bind(serde_json::from_str::<serde_json::Value>(ids).unwrap())
+        .bind(height)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    id
+}
+
+async fn owner(app: &common::TestApp, id: Uuid) -> (Option<Uuid>, Option<String>) {
+    sqlx::query_as("SELECT owner_id, extra_type FROM media_items WHERE id = $1")
+        .bind(id)
+        .fetch_one(&app.pool)
+        .await
+        .unwrap()
+}
+
+async fn played(app: &common::TestApp, user: Uuid, id: Uuid) -> Option<bool> {
+    sqlx::query_scalar("SELECT played FROM user_data WHERE user_id = $1 AND item_id = $2")
+        .bind(user)
+        .bind(id)
+        .fetch_optional(&app.pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn copies_in_two_folders_are_one_title_that_outlives_either_file() {
+    let app = common::TestApp::new().await;
+    let (user, token) = app.create_user("viewer", false).await;
+    let lib = app.create_library("Movies", "movies").await;
+    let ids = r#"{"Tmdb": "48395", "Imdb": "tt1401143"}"#;
+    let sd = film(
+        &app,
+        lib,
+        "/movies/Rare Exports (2010)/Rare Exports [SDTV].m4v",
+        ids,
+        480,
+    )
+    .await;
+    let hd = film(
+        &app,
+        lib,
+        "/archive/Rare Exports (2010)/Rare Exports [Bluray-1080p].mkv",
+        ids,
+        1080,
+    )
+    .await;
+    // Torn: its TMDB id is one film's, its IMDb id another's.
+    let a = film(&app, lib, "/movies/A/a.mkv", r#"{"Tmdb": "1"}"#, 1080).await;
+    let b = film(&app, lib, "/movies/B/b.mkv", r#"{"Imdb": "tt2"}"#, 1080).await;
+    let torn = film(
+        &app,
+        lib,
+        "/archive/AB/ab.mkv",
+        r#"{"Tmdb": "1", "Imdb": "tt2"}"#,
+        1080,
+    )
+    .await;
+    // The SD copy was watched before the grouping.
+    sqlx::query(
+        "INSERT INTO user_data (user_id, item_id, played, play_count) VALUES ($1, $2, true, 1)",
+    )
+    .bind(user)
+    .bind(sd)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+
+    links::merge(&app.pool).await.unwrap();
+    assert_eq!(
+        owner(&app, sd).await,
+        (Some(hd), Some("Version".into())),
+        "the 1080p copy is the title"
+    );
+    assert_eq!(owner(&app, hd).await, (None, None));
+    assert_eq!(
+        played(&app, user, hd).await,
+        Some(true),
+        "watched carries over"
+    );
+    assert_eq!(played(&app, user, sd).await, None);
+    for id in [a, b, torn] {
+        assert_eq!(
+            owner(&app, id).await,
+            (None, None),
+            "a torn match stays apart"
+        );
+    }
+    let (_, list) = app
+        .get(
+            &format!(
+                "/Items?ParentId={}&Recursive=true&IncludeItemTypes=Movie",
+                lib.simple()
+            ),
+            &token,
+        )
+        .await;
+    let names: Vec<&str> = list["Items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["Name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names.iter().filter(|n| **n == "Rare Exports").count(),
+        1,
+        "{names:?}"
+    );
+
+    // The archive copy is deleted: the SD one is the title again, still watched.
+    media_items::delete_under_path(&app.pool, "/archive/Rare Exports (2010)")
+        .await
+        .unwrap();
+    assert_eq!(owner(&app, sd).await, (None, None));
+    assert_eq!(played(&app, user, sd).await, Some(true));
+    app.cleanup().await;
+}

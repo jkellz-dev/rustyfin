@@ -678,7 +678,7 @@ pub async fn delete_copies(
 /// A copy whose provider ids match two of the server's titles stays alone:
 /// a wrong merge would hide a title. Returns how many copies it merged.
 pub async fn merge(pool: &PgPool) -> Result<u64, sqlx::Error> {
-    let mut merged = 0;
+    let mut merged = group_local_films(pool).await?;
     let offline = offline_ids(pool).await?;
     for (item_type, keys) in [
         ("Movie", &["Tmdb", "Imdb"][..]),
@@ -1080,6 +1080,128 @@ pub async fn borrow(pool: &PgPool) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+/// This server's own copies of a film, in different folders of one library
+/// (an archive folder beside the films folder), become versions of one
+/// title: the best picture (then the biggest file) is the title, and what
+/// users had of the others moves to it (owner, 2026-12-12: "group them").
+/// Jellyfin keeps such files apart; Rustyfin does not. A group is made only
+/// when every copy matches every other by TMDB or IMDb id and no title
+/// outside it, so a torn match (TMDB naming one, IMDb another) stays apart.
+/// Returns how many copies became versions.
+pub async fn group_local_films(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let pairs: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT a.id, b.id FROM (VALUES ('Tmdb'), ('Imdb')) k(key) \
+         JOIN media_items a ON a.item_type = 'Movie' AND a.owner_id IS NULL \
+          AND a.link_id IS NULL AND a.external_ids->>k.key IS NOT NULL \
+         JOIN media_items b ON b.external_ids->>k.key = a.external_ids->>k.key \
+          AND b.library_id = a.library_id AND b.id <> a.id AND b.item_type = 'Movie' \
+          AND b.owner_id IS NULL AND b.link_id IS NULL",
+    )
+    .fetch_all(pool)
+    .await?;
+    let groups = clean_groups(&pairs);
+    if groups.is_empty() {
+        return Ok(0);
+    }
+    let members: Vec<Uuid> = groups.iter().flatten().copied().collect();
+    let ranks: HashMap<Uuid, (i32, i64)> = sqlx::query_as::<_, (Uuid, Option<i32>, Option<i64>)>(
+        "SELECT id, height, size FROM media_items WHERE id = ANY($1)",
+    )
+    .bind(&members)
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .map(|(id, h, s)| (id, (h.unwrap_or(0), s.unwrap_or(0))))
+    .collect();
+    let mut to_main: Vec<(Uuid, Uuid)> = Vec::new();
+    for group in groups {
+        let Some(main) = group.iter().copied().max_by_key(|id| {
+            (
+                ranks.get(id).copied().unwrap_or_default(),
+                std::cmp::Reverse(*id),
+            )
+        }) else {
+            continue;
+        };
+        to_main.extend(group.into_iter().filter(|c| *c != main).map(|c| (c, main)));
+    }
+    move_user_data(pool, &to_main).await?;
+    make_versions(pool, &to_main).await
+}
+
+/// Groups of ids from match pairs: each connected set in which every id
+/// matched every other (a set with a gap is a torn match, left alone).
+fn clean_groups(pairs: &[(Uuid, Uuid)]) -> Vec<Vec<Uuid>> {
+    let mut adj: HashMap<Uuid, std::collections::BTreeSet<Uuid>> = HashMap::new();
+    for (a, b) in pairs {
+        adj.entry(*a).or_default().insert(*b);
+        adj.entry(*b).or_default().insert(*a);
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut keys: Vec<Uuid> = adj.keys().copied().collect();
+    keys.sort();
+    let mut out = Vec::new();
+    for start in keys {
+        if !seen.insert(start) {
+            continue;
+        }
+        let mut group = vec![start];
+        let mut i = 0;
+        while i < group.len() {
+            for n in &adj[&group[i]] {
+                if seen.insert(*n) {
+                    group.push(*n);
+                }
+            }
+            i += 1;
+        }
+        if group.iter().all(|id| adj[id].len() == group.len() - 1) {
+            group.sort();
+            out.push(group);
+        }
+    }
+    out
+}
+
+/// (from, to): what each user had of `from` joins what they have of `to`
+/// (watched if either was, plays added, the later position), and `from`'s
+/// rows go.
+pub async fn move_user_data(pool: &PgPool, pairs: &[(Uuid, Uuid)]) -> Result<(), sqlx::Error> {
+    if pairs.is_empty() {
+        return Ok(());
+    }
+    let from: Vec<Uuid> = pairs.iter().map(|p| p.0).collect();
+    let to: Vec<Uuid> = pairs.iter().map(|p| p.1).collect();
+    sqlx::query(
+        "INSERT INTO user_data AS u (user_id, item_id, playback_position_ticks, play_count, \
+             is_favorite, played, rating, last_played_date, audio_stream_index, subtitle_stream_index) \
+         SELECT d.user_id, p.dst, d.playback_position_ticks, d.play_count, d.is_favorite, \
+                d.played, d.rating, d.last_played_date, d.audio_stream_index, d.subtitle_stream_index \
+         FROM unnest($1::uuid[], $2::uuid[]) AS p(src, dst) \
+         JOIN user_data d ON d.item_id = p.src \
+         ON CONFLICT (user_id, item_id) DO UPDATE SET \
+             played = u.played OR EXCLUDED.played, \
+             play_count = u.play_count + EXCLUDED.play_count, \
+             is_favorite = u.is_favorite OR EXCLUDED.is_favorite, \
+             rating = COALESCE(u.rating, EXCLUDED.rating), \
+             playback_position_ticks = CASE \
+                 WHEN EXCLUDED.last_played_date > COALESCE(u.last_played_date, '-infinity') \
+                 THEN EXCLUDED.playback_position_ticks ELSE u.playback_position_ticks END, \
+             last_played_date = GREATEST(u.last_played_date, EXCLUDED.last_played_date), \
+             audio_stream_index = COALESCE(u.audio_stream_index, EXCLUDED.audio_stream_index), \
+             subtitle_stream_index = COALESCE(u.subtitle_stream_index, EXCLUDED.subtitle_stream_index)",
+    )
+    .bind(&from)
+    .bind(&to)
+    .execute(pool)
+    .await?;
+    sqlx::query("DELETE FROM user_data WHERE item_id = ANY($1)")
+        .bind(&from)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 /// (copy, film): the copy, and the copies it held, become versions of film.
 async fn make_versions(pool: &PgPool, pairs: &[(Uuid, Uuid)]) -> Result<u64, sqlx::Error> {
     if pairs.is_empty() {
@@ -1109,6 +1231,20 @@ async fn make_versions(pool: &PgPool, pairs: &[(Uuid, Uuid)]) -> Result<u64, sql
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_copies_that_all_match_each_other_are_grouped() {
+        let id = |n: u128| Uuid::from_u128(n);
+        // 1-2-3 all match: one group. 4-5 and 5-6 but not 4-6: torn, apart.
+        let pairs = [
+            (id(1), id(2)),
+            (id(2), id(3)),
+            (id(1), id(3)),
+            (id(4), id(5)),
+            (id(5), id(6)),
+        ];
+        assert_eq!(clean_groups(&pairs), vec![vec![id(1), id(2), id(3)]]);
+    }
 
     #[test]
     fn a_copys_item_is_the_film_before_the_slash() {
