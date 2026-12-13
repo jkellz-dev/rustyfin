@@ -1610,8 +1610,10 @@ Design, settled before any code:
       operator's ingress
 - [x] `GET /api/v1/catalog?since=<cursor>`: items changed since a cursor (ids, type, library) and removals, paged; the
       cursor is a Postgres snapshot, so a late-committing transaction is never missed; details come from `/Items?Ids=`
-- [ ] `rustyfin-t88.3` The change feed benchmarked at 250k items; old `media_removals` rows pruned (a cursor older than
-      the oldest kept removal then means a full sync)
+- [x] `rustyfin-t88.3` The change feed benchmarked at 250k items; old `media_removals` rows pruned (a cursor older than
+      Measured 2026-12-13 (builder, 250k films): full read 20.7 s (83 ms a page of 1000, first page 54 ms); a sync of
+      100 changes and 100 removals from a cursor 3 ms; pruning 100 removals 12 ms. the oldest kept removal then means a
+      full sync)
 - [ ] `rustyfin-t88.4` Images, item details, chapters and subtitles for shared items through the link
 - [ ] `rustyfin-t88.5` Streams for shared items through the link: byte ranges (direct play) and `PlaybackInfo` plus HLS
       (transcodes on this server); only items in shared libraries, read-only
