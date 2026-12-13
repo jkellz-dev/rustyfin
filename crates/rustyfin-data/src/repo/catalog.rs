@@ -114,14 +114,16 @@ pub async fn changes(
 }
 
 /// Whether a reader of cursor `since` may have missed pruned removals of
-/// `feed` (`media` or `people`): the newest pruned one is not after its
-/// snapshot's start.
+/// `feed` (`media` or `people`): the newest one forgotten is not visible in
+/// its snapshot. (Not "not before its `xmin`": `xmin` is the oldest running
+/// transaction on the whole server, so any long one elsewhere would make
+/// every fresh cursor look expired.)
 pub async fn cursor_expired(pool: &PgPool, feed: &str, since: &str) -> Result<bool, sqlx::Error> {
     if !is_snapshot(since) {
         return Ok(true);
     }
     let expired: Option<bool> = sqlx::query_scalar(
-        "SELECT pruned_xid >= pg_snapshot_xmin($2::text::pg_snapshot) \
+        "SELECT NOT pg_visible_in_snapshot(pruned_xid, $2::text::pg_snapshot) \
          FROM change_feed_horizon WHERE feed = $1",
     )
     .bind(feed)
