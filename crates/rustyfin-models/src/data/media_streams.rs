@@ -75,8 +75,30 @@ pub struct NewMediaStream {
     pub path: Option<String>,
 }
 
+/// A file carried in an item's container (a font).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MediaAttachment {
+    pub index: i32,
+    pub codec: Option<String>,
+    pub file_name: Option<String>,
+    pub mime_type: Option<String>,
+}
+
 /// What the data layer keeps for `media_streams`.
 pub trait MediaStreamStore {
+    /// Make the item's attachments `attachments`, and note they were looked for.
+    fn replace_attachments(
+        &self,
+        item_id: uuid::Uuid,
+        attachments: &[MediaAttachment],
+    ) -> impl Future<Output = DataResult<()>> + Send;
+
+    /// The item's attachments, by index.
+    fn list_attachments(
+        &self,
+        item_id: uuid::Uuid,
+    ) -> impl Future<Output = DataResult<Vec<MediaAttachment>>> + Send;
+
     /// Insert a media stream.
     fn insert(
         &self,
@@ -85,7 +107,9 @@ pub trait MediaStreamStore {
 
     /// Whether any stream of the item was stored before the details existed. ffprobe
     /// reports a time base for every stream, so a row without one predates them.
-    /// Subtitle files beside a video are never probed and have none.
+    /// Subtitle files beside a video are never probed and have none. A video
+    /// with styled (ASS/SSA) subtitles whose attachments were never looked for
+    /// lacks them too.
     fn lacks_details(&self, item_id: uuid::Uuid) -> impl Future<Output = DataResult<bool>> + Send;
 
     /// Delete all streams for a media item.

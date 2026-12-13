@@ -399,6 +399,10 @@ fn routes<D: Data>(state: AppState<D>, observe: fn(Router) -> Router) -> Router 
             get(subtitles::get_subtitle_stream_with_source::<D>),
         )
         .route(
+            "/Videos/{itemId}/{mediaSourceId}/Attachments/{index}",
+            get(attachments::get_attachment::<D>),
+        )
+        .route(
             "/Videos/{itemId}/{mediaSourceId}/Subtitles/{streamIndex}/subtitles.m3u8",
             get(subtitles::get_subtitle_playlist::<D>),
         )

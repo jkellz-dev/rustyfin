@@ -2035,6 +2035,25 @@ impl<D: Data> LibraryScanner<D> {
         if !pr.streams.iter().any(|s| s.stream_type == "Video") {
             return;
         }
+        // Files the container carries (fonts for styled subtitles).
+        let attachments: Vec<rustyfin_models::data::MediaAttachment> = pr
+            .attachments
+            .iter()
+            .map(|a| rustyfin_models::data::MediaAttachment {
+                index: a.index,
+                codec: a.codec.clone(),
+                file_name: a.file_name.clone(),
+                mime_type: a.mime_type.clone(),
+            })
+            .collect();
+        if let Err(e) = self
+            .data
+            .media_streams()
+            .replace_attachments(item_id, &attachments)
+            .await
+        {
+            tracing::warn!("Could not store the attachments of {item_id}: {e}");
+        }
         let first = pr
             .streams
             .iter()

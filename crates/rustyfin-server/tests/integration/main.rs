@@ -3,6 +3,7 @@
 //! info, so CI linked, cached and downloaded every one of them (27 GiB a run).
 //! Run one file's tests with `mbx test -p rustyfin-server --test integration -- <module>::`.
 
+mod attachments_tests;
 mod common;
 
 mod audio_transcode_url_tests;

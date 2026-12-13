@@ -53,7 +53,7 @@ pub use links::{
 pub use media_item::{
     ArtistFilter, ItemMetadata, ItemQuery, MediaItem, MediaItemStore, NameKind, NewMediaItem,
 };
-pub use media_streams::{MediaStream, MediaStreamStore, NewMediaStream};
+pub use media_streams::{MediaAttachment, MediaStream, MediaStreamStore, NewMediaStream};
 pub use people::{Credit, ItemCredit, MediaItemPerson, PeopleStore, Person};
 pub use play_history::{Play, PlayFilter, PlayHistoryStore, PlayReport};
 pub use playlists::{Playlist, PlaylistItem, PlaylistShare, PlaylistStore};

@@ -179,7 +179,10 @@ pub async fn insert(pool: &PgPool, stream: &NewMediaStream) -> Result<MediaStrea
 /// Subtitle files beside a video are never probed and have none.
 pub async fn lacks_details(pool: &PgPool, item_id: Uuid) -> Result<bool, sqlx::Error> {
     let (stale,): (bool,) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM media_streams WHERE item_id = $1 AND time_base IS NULL AND NOT is_external)",
+        "SELECT EXISTS (SELECT 1 FROM media_streams WHERE item_id = $1 AND time_base IS NULL AND NOT is_external) \
+         OR (EXISTS (SELECT 1 FROM media_streams WHERE item_id = $1 AND stream_type = 'Subtitle' \
+                     AND NOT is_external AND codec IN ('ass', 'ssa')) \
+             AND NOT EXISTS (SELECT 1 FROM media_attachments_checked WHERE item_id = $1))",
     )
     .bind(item_id)
     .fetch_one(pool)
@@ -226,4 +229,62 @@ pub async fn list_by_item(
     .fetch_all(pool)
     .await
     .map(all)
+}
+
+/// Make the item's attachments `attachments`, and note they were looked for.
+pub async fn replace_attachments(
+    pool: &PgPool,
+    item_id: Uuid,
+    attachments: &[rustyfin_models::data::MediaAttachment],
+) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("DELETE FROM media_attachments WHERE item_id = $1")
+        .bind(item_id)
+        .execute(&mut *tx)
+        .await?;
+    for a in attachments {
+        sqlx::query(
+            "INSERT INTO media_attachments (item_id, attachment_index, codec, file_name, mime_type) \
+             VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+        )
+        .bind(item_id)
+        .bind(a.index)
+        .bind(&a.codec)
+        .bind(&a.file_name)
+        .bind(&a.mime_type)
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query(
+        "INSERT INTO media_attachments_checked (item_id) VALUES ($1) ON CONFLICT DO NOTHING",
+    )
+    .bind(item_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await
+}
+
+/// The item's attachments, by index.
+pub async fn list_attachments(
+    pool: &PgPool,
+    item_id: Uuid,
+) -> Result<Vec<rustyfin_models::data::MediaAttachment>, sqlx::Error> {
+    let rows: Vec<(i32, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT attachment_index, codec, file_name, mime_type FROM media_attachments \
+         WHERE item_id = $1 ORDER BY attachment_index",
+    )
+    .bind(item_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(index, codec, file_name, mime_type)| rustyfin_models::data::MediaAttachment {
+                index,
+                codec,
+                file_name,
+                mime_type,
+            },
+        )
+        .collect())
 }

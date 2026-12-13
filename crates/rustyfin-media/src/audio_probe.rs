@@ -69,6 +69,7 @@ pub fn probe_audio(path: &Path) -> Option<ProbeResult> {
         streams,
         chapters: Vec::new(),
         container: container.to_string(),
+        attachments: Vec::new(),
     })
 }
 

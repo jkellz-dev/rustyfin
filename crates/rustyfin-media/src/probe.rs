@@ -24,6 +24,31 @@ pub struct ProbeResult {
     pub streams: Vec<ProbeStream>,
     pub chapters: Vec<ProbeChapter>,
     pub container: String,
+    /// Files carried inside the container (fonts for styled subtitles).
+    pub attachments: Vec<ProbeAttachment>,
+}
+
+/// A file carried in a container: Matroska fonts for ASS subtitles.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProbeAttachment {
+    /// ffprobe's stream index (what `-dump_attachment:{index}` takes).
+    pub index: i32,
+    pub codec: Option<String>,
+    pub file_name: Option<String>,
+    pub mime_type: Option<String>,
+}
+
+/// The stream as an attachment, if it is one.
+fn map_attachment(s: &FfprobeStream) -> Option<ProbeAttachment> {
+    (s.codec_type.as_deref() == Some("attachment")).then(|| {
+        let tag = |k: &str| s.tags.as_ref().and_then(|t| t.get(k)).cloned();
+        ProbeAttachment {
+            index: s.index,
+            codec: s.codec_name.clone(),
+            file_name: tag("filename"),
+            mime_type: tag("mimetype"),
+        }
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -177,12 +202,9 @@ pub async fn probe_file(path: &Path) -> anyhow::Result<ProbeResult> {
         .unwrap_or("")
         .to_string();
 
-    let streams = parsed
-        .streams
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(map_stream)
-        .collect();
+    let all = parsed.streams.unwrap_or_default();
+    let attachments = all.iter().filter_map(map_attachment).collect();
+    let streams = all.into_iter().filter_map(map_stream).collect();
 
     let chapters: Vec<ProbeChapter> = parsed
         .chapters
@@ -209,6 +231,7 @@ pub async fn probe_file(path: &Path) -> anyhow::Result<ProbeResult> {
         streams,
         chapters,
         container,
+        attachments,
     })
 }
 
@@ -469,6 +492,29 @@ mod tests {
     fn map_stream_unknown_type_returns_none() {
         let s = minimal_ffprobe_stream(Some("attachment"), "ttf");
         assert!(map_stream(s).is_none());
+    }
+
+    #[test]
+    fn a_font_is_an_attachment() {
+        let mut s = minimal_ffprobe_stream(Some("attachment"), "ttf");
+        s.index = 5;
+        s.tags = Some(HashMap::from([
+            ("filename".to_string(), "Arial.ttf".to_string()),
+            ("mimetype".to_string(), "font/ttf".to_string()),
+        ]));
+        assert_eq!(
+            map_attachment(&s),
+            Some(ProbeAttachment {
+                index: 5,
+                codec: Some("ttf".into()),
+                file_name: Some("Arial.ttf".into()),
+                mime_type: Some("font/ttf".into()),
+            })
+        );
+        assert_eq!(
+            map_attachment(&minimal_ffprobe_stream(Some("video"), "h264")),
+            None
+        );
     }
 
     #[test]

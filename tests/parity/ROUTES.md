@@ -6,11 +6,11 @@ Rustyfin serves it, which parity case files ask it, and the design boundary that
 leaves it out, if one does (roadmap.md, "Design Boundaries").
 
 - Jellyfin routes: 426
-- Served by Rustyfin: 279
-- Missing: 6
+- Served by Rustyfin: 280
+- Missing: 5
 - Outside a design boundary: 141
 - Asked by a parity case: 122
-- Served but asked by no case: 149
+- Served but asked by no case: 150
 
 Status: **served**, **missing** (a gap), or **boundary** (left out on purpose).
 Cases: the `tests/parity/cases` files that ask the route; `-` means none does yet.
@@ -721,7 +721,7 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 
 | Route | Status | Cases | Auth | Note |
 | --- | --- | --- | --- | --- |
-| `GET /Videos/{videoId}/{mediaSourceId}/Attachments/{index}` | missing | - | anonymous |  |
+| `GET /Videos/{videoId}/{mediaSourceId}/Attachments/{index}` | served | - | anonymous |  |
 
 ## Videos
 

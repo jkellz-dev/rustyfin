@@ -4,6 +4,20 @@ use super::{IntoData, PgMediaStreams};
 use crate::repo::media_streams as repo;
 
 impl MediaStreamStore for PgMediaStreams {
+    async fn replace_attachments(
+        &self,
+        item_id: uuid::Uuid,
+        attachments: &[MediaAttachment],
+    ) -> DataResult<()> {
+        repo::replace_attachments(&self.pool, item_id, attachments)
+            .await
+            .data()
+    }
+
+    async fn list_attachments(&self, item_id: uuid::Uuid) -> DataResult<Vec<MediaAttachment>> {
+        repo::list_attachments(&self.pool, item_id).await.data()
+    }
+
     async fn insert(&self, stream: &NewMediaStream) -> DataResult<MediaStream> {
         repo::insert(&self.pool, stream).await.data()
     }
