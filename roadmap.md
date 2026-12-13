@@ -1659,7 +1659,7 @@ Design, settled before any code:
 
 #### 16b.5 One interface
 
-- [ ] `rustyfin-t88.9` Every browse route returns merged items: lists, counts, filters, sorting, genres, studios,
+- [x] `rustyfin-t88.9` Every browse route returns merged items: lists, counts, filters, sorting, genres, studios,
       people, Latest/Recently Added, Resume, Next Up, collections, similar items. They are tested with a linked fixture,
       so no route forgets the linked rows (the rule already used for `owner_id` rows).
 - [x] `rustyfin-t88.10` Search (Postgres and Meilisearch) indexes merged items once
