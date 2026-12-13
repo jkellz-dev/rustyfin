@@ -125,6 +125,26 @@ async fn copies_in_two_folders_are_one_title_that_outlives_either_file() {
         "{names:?}"
     );
 
+    // The SD copy's id was wrong after all: fixed, it is a title again,
+    // unwatched; the watched state stays with the title.
+    sqlx::query("UPDATE media_items SET external_ids = '{\"Tmdb\": \"999\"}' WHERE id = $1")
+        .bind(sd)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    links::merge(&app.pool).await.unwrap();
+    assert_eq!(owner(&app, sd).await, (None, None), "split off");
+    assert_eq!(played(&app, user, sd).await, None);
+    assert_eq!(played(&app, user, hd).await, Some(true));
+    // Right again: grouped again.
+    sqlx::query("UPDATE media_items SET external_ids = '{\"Tmdb\": \"48395\"}' WHERE id = $1")
+        .bind(sd)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    links::merge(&app.pool).await.unwrap();
+    assert_eq!(owner(&app, sd).await, (Some(hd), Some("Version".into())));
+
     // The archive copy is deleted: the SD one is the title again, still watched.
     media_items::delete_under_path(&app.pool, "/archive/Rare Exports (2010)")
         .await

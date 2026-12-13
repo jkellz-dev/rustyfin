@@ -1089,6 +1089,30 @@ pub async fn borrow(pool: &PgPool) -> Result<(), sqlx::Error> {
 /// outside it, so a torn match (TMDB naming one, IMDb another) stays apart.
 /// Returns how many copies became versions.
 pub async fn group_local_films(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    // A copy grouped from another folder whose ids no longer match its
+    // title's (the wrong id was fixed) is a title again. What users had stays
+    // with the title; the copy starts unwatched (owner, 2026-12-13). Versions
+    // in the title's own folder are the scanner's, by file name: left alone.
+    let split = sqlx::query(
+        "UPDATE media_items v SET owner_id = NULL, extra_type = NULL \
+         FROM media_items t \
+         WHERE v.owner_id = t.id AND v.extra_type = 'Version' AND v.item_type = 'Movie' \
+           AND v.link_id IS NULL AND t.link_id IS NULL \
+           AND v.path IS NOT NULL AND t.path IS NOT NULL \
+           AND regexp_replace(v.path, '/[^/]*$', '') <> regexp_replace(t.path, '/[^/]*$', '') \
+           AND NOT (v.external_ids->>'Tmdb' IS NOT NULL \
+                    AND v.external_ids->>'Tmdb' = t.external_ids->>'Tmdb') \
+           AND NOT (v.external_ids->>'Imdb' IS NOT NULL \
+                    AND v.external_ids->>'Imdb' = t.external_ids->>'Imdb')",
+    )
+    .execute(pool)
+    .await?;
+    if split.rows_affected() > 0 {
+        tracing::info!(
+            "{} copies no longer match their title's ids: titles of their own again",
+            split.rows_affected()
+        );
+    }
     let pairs: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT DISTINCT a.id, b.id FROM (VALUES ('Tmdb'), ('Imdb')) k(key) \
          JOIN media_items a ON a.item_type = 'Movie' AND a.owner_id IS NULL \
