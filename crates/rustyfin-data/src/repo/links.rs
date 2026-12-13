@@ -713,6 +713,7 @@ pub async fn delete_copies(
 /// a wrong merge would hide a title. Returns how many copies it merged.
 pub async fn merge(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let mut merged = group_local_films(pool).await?;
+    merged += group_local_shows(pool).await?;
     let offline = offline_ids(pool).await?;
     for (item_type, keys) in [
         ("Movie", &["Tmdb", "Imdb"][..]),
@@ -1185,6 +1186,299 @@ pub async fn group_local_films(pool: &PgPool) -> Result<u64, sqlx::Error> {
     }
     move_user_data(pool, &to_main).await?;
     make_versions(pool, &to_main).await
+}
+
+/// This server's own copies of a show in different folders of one library
+/// (`tv` and `tv_kids`) become one show, as films do ([`group_local_films`]):
+/// the copy with the most episodes is the show, the others its versions, and
+/// [`place_local_shows`] puts their seasons and episodes under it. A copy
+/// whose ids no longer match is split off again first, its seasons and
+/// episodes back in place (owner, 2026-12-13; rustyfin-1e1). Returns how
+/// many shows became versions.
+pub async fn group_local_shows(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let split: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT v.id FROM media_items v JOIN media_items t ON t.id = v.owner_id \
+         WHERE v.item_type = 'Series' AND v.extra_type = 'Version' \
+           AND v.link_id IS NULL AND t.link_id IS NULL \
+           AND NOT EXISTS (SELECT 1 FROM unnest(ARRAY['Tvdb', 'Tmdb', 'Imdb']) k \
+                WHERE v.external_ids->>k IS NOT NULL AND v.external_ids->>k = t.external_ids->>k)",
+    )
+    .fetch_all(pool)
+    .await?;
+    for v in &split {
+        unplace_show(pool, *v).await?;
+    }
+    if !split.is_empty() {
+        sqlx::query("UPDATE media_items SET owner_id = NULL, extra_type = NULL WHERE id = ANY($1)")
+            .bind(&split)
+            .execute(pool)
+            .await?;
+        tracing::info!(
+            "{} shows no longer match their show's ids: shows of their own again",
+            split.len()
+        );
+    }
+
+    let pairs: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT a.id, b.id FROM (VALUES ('Tvdb'), ('Tmdb'), ('Imdb')) k(key) \
+         JOIN media_items a ON a.item_type = 'Series' AND a.owner_id IS NULL \
+          AND a.link_id IS NULL AND a.external_ids->>k.key IS NOT NULL \
+         JOIN media_items b ON b.external_ids->>k.key = a.external_ids->>k.key \
+          AND b.library_id = a.library_id AND b.id <> a.id AND b.item_type = 'Series' \
+          AND b.owner_id IS NULL AND b.link_id IS NULL",
+    )
+    .fetch_all(pool)
+    .await?;
+    let groups = clean_groups(&pairs);
+    let mut grouped = 0;
+    if !groups.is_empty() {
+        let members: Vec<Uuid> = groups.iter().flatten().copied().collect();
+        let episodes: HashMap<Uuid, i64> = sqlx::query_as::<_, (Uuid, i64)>(
+            "SELECT s.id, (SELECT count(*) FROM media_items e WHERE e.series_id = s.id \
+                 AND e.item_type = 'Episode' AND e.owner_id IS NULL) \
+             FROM media_items s WHERE s.id = ANY($1)",
+        )
+        .bind(&members)
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .collect();
+        let mut to_main: Vec<(Uuid, Uuid)> = Vec::new();
+        for group in groups {
+            let Some(main) = group.iter().copied().max_by_key(|id| {
+                (
+                    episodes.get(id).copied().unwrap_or_default(),
+                    std::cmp::Reverse(*id),
+                )
+            }) else {
+                continue;
+            };
+            to_main.extend(group.into_iter().filter(|c| *c != main).map(|c| (c, main)));
+        }
+        move_user_data(pool, &to_main).await?;
+        grouped = make_versions(pool, &to_main).await?;
+    }
+    place_local_shows(pool).await?;
+    Ok(grouped)
+}
+
+/// Put the seasons and episodes of this server's shows that are versions of
+/// another of its shows under that show: one with the same number there
+/// becomes a version of it (and what users had of it moves to it); any other
+/// moves under it, remembering where it was (`extra_data` `LocalParent`,
+/// `LocalSeason`, `LocalSeries`) so a scan leaves it there and a split puts
+/// it back. Idempotent: run after every grouping and deletion.
+pub async fn place_local_shows(pool: &PgPool) -> Result<(), sqlx::Error> {
+    let shows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT v.id, v.owner_id FROM media_items v JOIN media_items t ON t.id = v.owner_id \
+         WHERE v.item_type = 'Series' AND v.extra_type = 'Version' \
+           AND v.link_id IS NULL AND t.link_id IS NULL AND t.owner_id IS NULL",
+    )
+    .fetch_all(pool)
+    .await?;
+    for (v, t) in shows {
+        place_show(pool, v, t).await?;
+    }
+    Ok(())
+}
+
+async fn place_show(pool: &PgPool, v: Uuid, t: Uuid) -> Result<(), sqlx::Error> {
+    // The show's seasons by number, its own before ones moved in.
+    let seasons: Vec<(Uuid, Option<i32>)> = sqlx::query_as(
+        "SELECT id, index_number FROM media_items \
+         WHERE parent_id = $1 AND item_type = 'Season' AND owner_id IS NULL \
+         ORDER BY COALESCE(extra_data ? 'LocalParent', false), id",
+    )
+    .bind(t)
+    .fetch_all(pool)
+    .await?;
+    let mut by_number: HashMap<i32, Uuid> = HashMap::new();
+    for (id, n) in seasons {
+        if let Some(n) = n {
+            by_number.entry(n).or_insert(id);
+        }
+    }
+    let own_seasons: Vec<(Uuid, Option<i32>)> = sqlx::query_as(
+        "SELECT id, index_number FROM media_items WHERE parent_id = $1 AND item_type = 'Season' \
+         AND owner_id IS NULL AND link_id IS NULL ORDER BY id",
+    )
+    .bind(v)
+    .fetch_all(pool)
+    .await?;
+    for (s, n) in own_seasons {
+        match n.and_then(|n| by_number.get(&n)).copied() {
+            Some(title) => make_local_version(pool, s, title).await?,
+            None => {
+                move_under(pool, s, t, None, t).await?;
+                if let Some(n) = n {
+                    by_number.insert(n, s);
+                }
+            }
+        }
+    }
+
+    // The show's episodes by (season, number), its own before moved ones;
+    // a moved one that now has an own one beside it becomes its version.
+    let episodes: Vec<(Uuid, Option<Uuid>, Option<i32>, Option<String>)> = sqlx::query_as(
+        "SELECT id, parent_id, index_number, extra_data->>'LocalSeries' FROM media_items \
+         WHERE series_id = $1 AND item_type = 'Episode' AND owner_id IS NULL AND link_id IS NULL \
+         ORDER BY COALESCE(extra_data ? 'LocalSeries', false), id",
+    )
+    .bind(t)
+    .fetch_all(pool)
+    .await?;
+    let v_text = v.to_string();
+    let mut slot: HashMap<(Uuid, i32), (Uuid, bool)> = HashMap::new();
+    let mut late: Vec<(Uuid, Uuid)> = Vec::new();
+    for (id, parent, n, moved_from) in episodes {
+        let (Some(p), Some(n)) = (parent, n) else {
+            continue;
+        };
+        match slot.get(&(p, n)) {
+            None => {
+                slot.insert((p, n), (id, moved_from.is_none()));
+            }
+            Some(&(first, own)) => {
+                if own && moved_from.as_deref() == Some(v_text.as_str()) {
+                    late.push((id, first));
+                }
+            }
+        }
+    }
+    for (id, first) in &late {
+        make_local_version(pool, *id, *first).await?;
+    }
+    move_user_data(pool, &late).await?;
+
+    let fresh: Vec<(Uuid, Option<i32>, Option<i32>)> = sqlx::query_as(
+        "SELECT id, parent_index_number, index_number FROM media_items \
+         WHERE series_id = $1 AND item_type = 'Episode' AND owner_id IS NULL AND link_id IS NULL \
+         ORDER BY id",
+    )
+    .bind(v)
+    .fetch_all(pool)
+    .await?;
+    for (e, season_number, n) in fresh {
+        let Some(season) = season_number.and_then(|s| by_number.get(&s)).copied() else {
+            continue;
+        };
+        match n.and_then(|n| slot.get(&(season, n))).map(|s| s.0) {
+            Some(title) => {
+                make_local_version(pool, e, title).await?;
+                move_user_data(pool, &[(e, title)]).await?;
+            }
+            None => {
+                move_under(pool, e, season, Some(season), t).await?;
+                if let Some(n) = n {
+                    slot.insert((season, n), (e, false));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Make a season or episode a version of `title`, back in its own place first.
+async fn make_local_version(pool: &PgPool, id: Uuid, title: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE media_items SET \
+             parent_id = CASE WHEN extra_data ? 'LocalParent' THEN (extra_data->>'LocalParent')::uuid ELSE parent_id END, \
+             season_id = CASE WHEN extra_data ? 'LocalParent' THEN (extra_data->>'LocalSeason')::uuid ELSE season_id END, \
+             series_id = CASE WHEN extra_data ? 'LocalParent' THEN (extra_data->>'LocalSeries')::uuid ELSE series_id END, \
+             extra_data = extra_data - 'LocalParent' - 'LocalSeason' - 'LocalSeries', \
+             owner_id = $2, extra_type = 'Version' \
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(title)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Move a season or episode under `parent` (season `season`, show `series`),
+/// remembering where it was.
+async fn move_under(
+    pool: &PgPool,
+    id: Uuid,
+    parent: Uuid,
+    season: Option<Uuid>,
+    series: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE media_items SET \
+             extra_data = COALESCE(extra_data, '{}'::jsonb) || jsonb_build_object( \
+                 'LocalParent', parent_id, 'LocalSeason', season_id, 'LocalSeries', series_id), \
+             parent_id = $2, season_id = COALESCE($3, season_id), series_id = $4 \
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(parent)
+    .bind(season)
+    .bind(series)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Put back what [`place_local_shows`] moved out of show `v`, and make what
+/// it made versions (of its seasons and episodes, or of another copy's
+/// placed in it) seasons and episodes of their own again. What users had
+/// stays where it went.
+pub async fn unplace_show(pool: &PgPool, v: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE media_items SET \
+             parent_id = (extra_data->>'LocalParent')::uuid, \
+             season_id = (extra_data->>'LocalSeason')::uuid, \
+             series_id = (extra_data->>'LocalSeries')::uuid, \
+             extra_data = extra_data - 'LocalParent' - 'LocalSeason' - 'LocalSeries' \
+         WHERE link_id IS NULL AND extra_data ? 'LocalParent' \
+           AND (extra_data->>'LocalSeries' = $1::text OR extra_data->>'LocalParent' = $1::text)",
+    )
+    .bind(v)
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "UPDATE media_items SET owner_id = NULL, extra_type = NULL \
+         WHERE extra_type = 'Version' AND link_id IS NULL AND item_type IN ('Season', 'Episode') \
+           AND (parent_id = $1 OR series_id = $1 OR owner_id IN ( \
+                SELECT id FROM media_items WHERE (parent_id = $1 OR series_id = $1) \
+                  AND item_type IN ('Season', 'Episode')))",
+    )
+    .bind(v)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Before rows in `gone` are deleted: shows grouped with a show in it (or
+/// in it themselves) get their seasons and episodes back, and seasons and
+/// episodes placed under a season in it go back too, so none cascade away
+/// with rows they were only placed under.
+pub async fn unplace_before_delete(pool: &PgPool, gone: &[Uuid]) -> Result<(), sqlx::Error> {
+    let shows: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM media_items WHERE item_type = 'Series' AND extra_type = 'Version' \
+         AND link_id IS NULL AND (id = ANY($1) OR owner_id = ANY($1))",
+    )
+    .bind(gone)
+    .fetch_all(pool)
+    .await?;
+    for v in shows {
+        unplace_show(pool, v).await?;
+    }
+    sqlx::query(
+        "UPDATE media_items SET \
+             parent_id = (extra_data->>'LocalParent')::uuid, \
+             season_id = (extra_data->>'LocalSeason')::uuid, \
+             series_id = (extra_data->>'LocalSeries')::uuid, \
+             extra_data = extra_data - 'LocalParent' - 'LocalSeason' - 'LocalSeries' \
+         WHERE link_id IS NULL AND extra_data ? 'LocalParent' AND NOT (id = ANY($1)) \
+           AND (parent_id = ANY($1) OR season_id = ANY($1) OR series_id = ANY($1))",
+    )
+    .bind(gone)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Groups of ids from match pairs: each connected set in which every id

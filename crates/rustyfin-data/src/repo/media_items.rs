@@ -579,7 +579,7 @@ pub async fn find_folder_by_path(
 ) -> Result<Option<MediaItemRow>, sqlx::Error> {
     sqlx::query_as::<_, MediaItemRecord>(
         "SELECT * FROM media_items WHERE path = $1 AND item_type = $2 \
-         AND parent_id IS NOT DISTINCT FROM $3 LIMIT 1",
+         AND (parent_id IS NOT DISTINCT FROM $3 OR extra_data->>'LocalParent' = $3::text) LIMIT 1",
     )
     .bind(path)
     .bind(item_type)
@@ -841,6 +841,23 @@ pub async fn keep_other_copies(pool: &PgPool, gone: &[Uuid]) -> Result<(), sqlx:
         .bind(&new)
         .execute(pool)
         .await?;
+    // An episode from another copy of the show takes the gone one's place
+    // (remembering its own), unless that place goes too.
+    sqlx::query(
+        "UPDATE media_items n SET \
+             extra_data = COALESCE(n.extra_data, '{}'::jsonb) || jsonb_build_object( \
+                 'LocalParent', n.parent_id, 'LocalSeason', n.season_id, 'LocalSeries', n.series_id), \
+             parent_id = o.parent_id, season_id = o.season_id, series_id = o.series_id \
+         FROM unnest($1::uuid[], $2::uuid[]) AS h(old, new), media_items o \
+         WHERE n.id = h.new AND o.id = h.old AND n.item_type = 'Episode' \
+           AND o.series_id IS DISTINCT FROM n.series_id \
+           AND o.parent_id IS NOT NULL AND NOT (o.parent_id = ANY($3))",
+    )
+    .bind(&old)
+    .bind(&new)
+    .bind(gone)
+    .execute(pool)
+    .await?;
     sqlx::query(
         "UPDATE media_items m SET owner_id = h.new FROM unnest($1::uuid[], $2::uuid[]) AS h(old, new) \
          WHERE m.owner_id = h.old AND m.extra_type = 'Version' AND NOT (m.id = ANY($3))",
@@ -862,12 +879,15 @@ pub async fn delete_ids(pool: &PgPool, ids: &[Uuid]) -> Result<u64, sqlx::Error>
     if ids.is_empty() {
         return Ok(0);
     }
+    super::links::unplace_before_delete(pool, ids).await?;
     keep_other_copies(pool, ids).await?;
     super::links::park_deleted(pool, ids).await?;
     let done = sqlx::query("DELETE FROM media_items WHERE id = ANY($1)")
         .bind(ids)
         .execute(pool)
         .await?;
+    // Shows whose copy went: their seasons and episodes go back in place.
+    super::links::place_local_shows(pool).await?;
     Ok(done.rows_affected())
 }
 

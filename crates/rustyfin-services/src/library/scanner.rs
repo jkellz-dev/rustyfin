@@ -1602,8 +1602,20 @@ impl<D: Data> LibraryScanner<D> {
         // stray show goes back (a linked copy's merge owns the places of
         // rows it made versions).
         if let Some(existing) = found {
+            // Placed under another copy of the show (links::place_local_shows)
+            // counts as in place: it remembers where it is from.
+            let from = |k: &str| {
+                existing
+                    .extra_data
+                    .as_ref()
+                    .and_then(|e| e.get(k))
+                    .and_then(|v| v.as_str())
+                    .and_then(|v| Uuid::parse_str(v).ok())
+            };
             let placed = existing.owner_id.is_some()
-                || (existing.series_id == Some(series_id) && existing.season_id == Some(season_id));
+                || (existing.series_id == Some(series_id) && existing.season_id == Some(season_id))
+                || (from("LocalSeries") == Some(series_id)
+                    && from("LocalSeason") == Some(season_id));
             if existing.etag.as_deref() == Some(&etag) && placed {
                 let _upkeep = SpentOnDrop(self, "episode: unchanged upkeep (streams, still)", t);
                 self.refresh_stale_streams(existing.id, file_path).await;
