@@ -224,6 +224,40 @@ async fn park_user_data(pool: &PgPool, link_id: Uuid) -> Result<u64, sqlx::Error
     Ok(done.rows_affected())
 }
 
+/// Keep aside what users had of this server's own films, shows and episodes
+/// in `ids` (and the episodes under a show or season in it), by provider
+/// ids, before the rows go: a film upgraded under a new file name is deleted
+/// and comes back as a new item, and [`restore_parked`] (after every scan)
+/// gives it back (owner, 2026-12-13: "park and restore"; rustyfin-ucd).
+pub async fn park_deleted(pool: &PgPool, ids: &[Uuid]) -> Result<u64, sqlx::Error> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let done = sqlx::query(
+        "INSERT INTO parked_user_data (user_id, item_type, external_ids, season_number, \
+             episode_number, name, playback_position_ticks, play_count, is_favorite, played, \
+             rating, last_played_date, audio_stream_index, subtitle_stream_index) \
+         SELECT ud.user_id, m.item_type, \
+                COALESCE(CASE WHEN m.item_type = 'Episode' THEN s.external_ids ELSE m.external_ids END, '{}'), \
+                m.parent_index_number, m.index_number, m.name, ud.playback_position_ticks, \
+                ud.play_count, ud.is_favorite, ud.played, ud.rating, ud.last_played_date, \
+                ud.audio_stream_index, ud.subtitle_stream_index \
+         FROM user_data ud \
+         JOIN media_items m ON m.id = ud.item_id \
+         LEFT JOIN media_items s ON s.id = m.series_id \
+         WHERE (m.id = ANY($1) OR m.series_id = ANY($1) OR m.season_id = ANY($1)) \
+           AND m.link_id IS NULL AND m.item_type IN ('Movie', 'Series', 'Episode') \
+           AND COALESCE(CASE WHEN m.item_type = 'Episode' THEN s.external_ids ELSE m.external_ids END, '{}') \
+               ?| ARRAY['Tmdb', 'Imdb', 'Tvdb'] \
+           AND (ud.played OR ud.playback_position_ticks > 0 OR ud.is_favorite \
+                OR ud.play_count > 0 OR ud.rating IS NOT NULL)",
+    )
+    .bind(ids)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected())
+}
+
 /// Give back kept-aside watched state to titles that turned up again: a film
 /// or show with one of its provider ids, an episode by its series' ids and
 /// its season and episode numbers. What a user has of the title now wins.

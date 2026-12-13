@@ -153,3 +153,60 @@ async fn copies_in_two_folders_are_one_title_that_outlives_either_file() {
     assert_eq!(played(&app, user, sd).await, Some(true));
     app.cleanup().await;
 }
+
+/// A film upgraded under a new file name: the old item is deleted before the
+/// new one is scanned, and the new one gets the users' watched state back
+/// (owner, 2026-12-13: "park and restore"; rustyfin-ucd).
+#[tokio::test]
+async fn an_upgrade_under_a_new_name_keeps_the_watched_state() {
+    let app = common::TestApp::new().await;
+    let (user, _) = app.create_user("viewer", false).await;
+    let lib = app.create_library("Movies", "movies").await;
+    let ids = r#"{"Tmdb": "48395"}"#;
+    let old = film(
+        &app,
+        lib,
+        "/movies/Rare Exports (2010)/Rare Exports.m4v",
+        ids,
+        480,
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO user_data (user_id, item_id, played, play_count, is_favorite) \
+         VALUES ($1, $2, true, 2, true)",
+    )
+    .bind(user)
+    .bind(old)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+
+    media_items::delete_by_path(&app.pool, "/movies/Rare Exports (2010)/Rare Exports.m4v")
+        .await
+        .unwrap();
+    let new = film(
+        &app,
+        lib,
+        "/movies/Rare Exports (2010)/Rare Exports.mkv",
+        ids,
+        1080,
+    )
+    .await;
+    links::merge(&app.pool).await.unwrap();
+
+    let (played, plays, favourite): (bool, i32, bool) = sqlx::query_as(
+        "SELECT played, play_count, is_favorite FROM user_data WHERE user_id = $1 AND item_id = $2",
+    )
+    .bind(user)
+    .bind(new)
+    .fetch_one(&app.pool)
+    .await
+    .unwrap();
+    assert!(played && favourite && plays == 2);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM parked_user_data")
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0, "given back, not kept twice");
+    app.cleanup().await;
+}

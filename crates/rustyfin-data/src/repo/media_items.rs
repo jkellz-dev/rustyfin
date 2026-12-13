@@ -855,12 +855,15 @@ pub async fn keep_other_copies(pool: &PgPool, gone: &[Uuid]) -> Result<(), sqlx:
 
 /// Delete the items in `ids`; their children, streams, images and user data
 /// cascade, except copies of a title that stay ([`keep_other_copies`]).
+/// What users had of them is parked by provider ids first, for when the
+/// title comes back under a new file ([`super::links::park_deleted`]).
 /// Returns how many rows the statement removed directly.
 pub async fn delete_ids(pool: &PgPool, ids: &[Uuid]) -> Result<u64, sqlx::Error> {
     if ids.is_empty() {
         return Ok(0);
     }
     keep_other_copies(pool, ids).await?;
+    super::links::park_deleted(pool, ids).await?;
     let done = sqlx::query("DELETE FROM media_items WHERE id = ANY($1)")
         .bind(ids)
         .execute(pool)
