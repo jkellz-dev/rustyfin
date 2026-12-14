@@ -28,6 +28,11 @@ env:
   MBX_REMOTE_S3_REGION: auto
   MBX_REMOTE_TRUST_WRITES: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
   MBX_REMOTE_MODE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'read-write' || 'read-only' }}
+  # Whether this run may read the cache. A run without the credential (a
+  # fork's pull request) builds without the remote: mbx refuses an s3 remote
+  # it has no credential for, and failed every Dependabot run that way before
+  # Dependabot had its own (read-only) secrets (owner, 2026-12-14).
+  BUILD_CACHE: ${{ secrets.BUILD_CACHE_ACCESS_KEY_ID != '' }}
   AWS_ACCESS_KEY_ID: ${{ secrets.BUILD_CACHE_ACCESS_KEY_ID }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.BUILD_CACHE_SECRET_ACCESS_KEY }}
   # mbx looks up its pinned linker (wild, .mbx.toml) through GitHub's API,
@@ -63,8 +68,8 @@ jobs:
       # it, lint downloaded all of them to check the code.
       - uses: jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de # v1.7.3
         with:
-          backend: remote
-          remote-url: s3://rustyfin-build-cache
+          backend: ${{ env.BUILD_CACHE == 'true' && 'remote' || 'local' }}
+          remote-url: ${{ env.BUILD_CACHE == 'true' && 's3://rustyfin-build-cache' || '' }}
           namespace: rustyfin-lint
 
       - name: Stub frontend dist
@@ -137,8 +142,8 @@ jobs:
       # Linux machines read this namespace.
       - uses: jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de # v1.7.3
         with:
-          backend: remote
-          remote-url: s3://rustyfin-build-cache
+          backend: ${{ env.BUILD_CACHE == 'true' && 'remote' || 'local' }}
+          remote-url: ${{ env.BUILD_CACHE == 'true' && 's3://rustyfin-build-cache' || '' }}
           namespace: rustyfin-test
 
       - name: Stub frontend dist
@@ -171,8 +176,8 @@ jobs:
       # its outputs live in frontend/target: name that workspace or nothing is saved.
       - uses: jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de # v1.7.3
         with:
-          backend: remote
-          remote-url: s3://rustyfin-build-cache
+          backend: ${{ env.BUILD_CACHE == 'true' && 'remote' || 'local' }}
+          remote-url: ${{ env.BUILD_CACHE == 'true' && 's3://rustyfin-build-cache' || '' }}
           namespace: rustyfin
           working-directory: frontend
 
@@ -254,8 +259,8 @@ jobs:
       # other jobs, Hermes's builder and developers' machines make.
       - uses: jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de # v1.7.3
         with:
-          backend: remote
-          remote-url: s3://rustyfin-build-cache
+          backend: ${{ env.BUILD_CACHE == 'true' && 'remote' || 'local' }}
+          remote-url: ${{ env.BUILD_CACHE == 'true' && 's3://rustyfin-build-cache' || '' }}
           namespace: rustyfin-release
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
