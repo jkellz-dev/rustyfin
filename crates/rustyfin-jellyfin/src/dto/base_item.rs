@@ -483,7 +483,13 @@ pub struct SearchHint {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thumb_image_tag: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub backdrop_image_tags: Option<Vec<String>>,
+    pub thumb_image_item_id: Option<Uuid>,
+    /// One backdrop and whose it is, as Jellyfin's `SearchHint` names it
+    /// (not a list of tags, which no client reads here).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backdrop_image_tag: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backdrop_image_item_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub series_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

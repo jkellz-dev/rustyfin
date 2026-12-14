@@ -202,3 +202,35 @@ async fn similar_albums_name_their_artists() {
     assert_eq!(other["AlbumArtists"][0]["Name"], "Altin Gun", "{body}");
     app.cleanup().await;
 }
+
+#[tokio::test]
+async fn a_search_hint_names_its_backdrop_as_jellyfin_does() {
+    let app = common::TestApp::new().await;
+    let (_uid, token) = app.create_user("viewer", false).await;
+    let lib = app.create_library("Movies", "movies").await;
+    let film = app
+        .create_media_item("Lantern Film", "Movie", lib, None)
+        .await;
+    image(&app, film, "Backdrop", "/m/film/fanart.jpg").await;
+    image(&app, film, "Primary", "/m/film/poster.jpg").await;
+    sqlx::query("UPDATE images SET width = 600, height = 900 WHERE entity_id = $1 AND image_type = 'Primary'")
+        .bind(film)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    let (status, body) = app.get("/Search/Hints?searchTerm=lantern", &token).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let hint = &body["SearchHints"][0];
+    assert!(hint["BackdropImageTag"].is_string(), "{body}");
+    assert_eq!(
+        hint["BackdropImageItemId"],
+        film.simple().to_string(),
+        "{body}"
+    );
+    assert!(hint.get("BackdropImageTags").is_none(), "{body}");
+    let ratio = hint["PrimaryImageAspectRatio"]
+        .as_f64()
+        .unwrap_or_else(|| panic!("{body}"));
+    assert!((ratio - 600.0 / 900.0).abs() < 1e-9, "{body}");
+    app.cleanup().await;
+}

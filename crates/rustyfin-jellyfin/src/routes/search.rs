@@ -140,7 +140,9 @@ pub async fn search_hints<D: Data>(
                     production_year: hit.production_year,
                     primary_image_tag: None,
                     thumb_image_tag: None,
-                    backdrop_image_tags: None,
+                    thumb_image_item_id: None,
+                    backdrop_image_tag: None,
+                    backdrop_image_item_id: None,
                     series_name: hit.series_name,
                     index_number: hit.index_number,
                     parent_index_number: hit.parent_index_number,
@@ -164,7 +166,9 @@ pub async fn search_hints<D: Data>(
                 production_year: None,
                 primary_image_tag: None,
                 thumb_image_tag: None,
-                backdrop_image_tags: None,
+                thumb_image_item_id: None,
+                backdrop_image_tag: None,
+                backdrop_image_item_id: None,
                 series_name: None,
                 index_number: None,
                 parent_index_number: None,
@@ -200,18 +204,29 @@ pub async fn search_hints<D: Data>(
 
         for hint in &mut hints {
             if let Some(item_images) = images_map.get(&hint.id) {
-                let mut backdrop_tags = Vec::new();
+                // The same tags the item's own ImageTags name, so a client's
+                // cached picture serves both.
                 for img in item_images {
-                    let tag = img.id.to_string();
+                    let tag = super::items::image_tag(img);
                     match img.image_type.as_str() {
-                        "Primary" => hint.primary_image_tag = Some(tag),
-                        "Thumb" => hint.thumb_image_tag = Some(tag),
-                        "Backdrop" => backdrop_tags.push(tag),
+                        "Primary" => {
+                            hint.primary_image_tag = Some(tag);
+                            if let (Some(w), Some(h)) = (img.width, img.height)
+                                && h > 0
+                            {
+                                hint.primary_image_aspect_ratio = Some(f64::from(w) / f64::from(h));
+                            }
+                        }
+                        "Thumb" => {
+                            hint.thumb_image_tag = Some(tag);
+                            hint.thumb_image_item_id = Some(hint.id);
+                        }
+                        "Backdrop" if hint.backdrop_image_tag.is_none() || img.image_index == 0 => {
+                            hint.backdrop_image_tag = Some(tag);
+                            hint.backdrop_image_item_id = Some(hint.id);
+                        }
                         _ => {}
                     }
-                }
-                if !backdrop_tags.is_empty() {
-                    hint.backdrop_image_tags = Some(backdrop_tags);
                 }
             }
         }
