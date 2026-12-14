@@ -170,7 +170,17 @@ pub fn build_playback_info(
         read_at_native_framerate: false,
         source_type: "Default".to_string(),
         protocol: "File".to_string(),
-        media_streams: Some(media_streams.clone()),
+        media_streams: Some({
+            // The track's lyrics after its streams, as in the item's own
+            // MediaSources: Finamp reads them from here .
+            let mut listed = media_streams.clone();
+            listed.extend(crate::routes::items::lyric_stream(
+                item,
+                &media_streams,
+                false,
+            ));
+            listed
+        }),
         video_type: source_video_type(&media_streams),
         default_audio_stream_index: default_audio_stream_index(&media_streams),
         supports_probing: true,

@@ -114,9 +114,12 @@ pub(crate) fn user_data_dto(item_id: Uuid, row: Option<&UserData>) -> UserItemDa
 
 /// The one media source a stored file is, with its streams, on the item. Nothing
 /// is attached when the item has no probed streams.
-/// A track's lyrics file as Jellyfin lists it: an external `Lyric` stream
-/// after the probed ones. Only tracks the scan found lyrics for are looked at.
-fn lyric_stream(
+/// A track's lyrics as Jellyfin lists them: a `Lyric` stream after the
+/// probed ones, external for a `.lrc`/`.txt` beside the track, internal for
+/// lyrics in its tags. Only tracks the scan found lyrics for get one. Finamp
+/// shows lyrics only for a track whose PlaybackInfo lists one (owner,
+/// 2026-12-14: "lyrics don't work at all").
+pub(crate) fn lyric_stream(
     item: &MediaItem,
     streams: &[MediaStream],
     reveal_path: bool,
@@ -124,18 +127,33 @@ fn lyric_stream(
     if item.item_type != "Audio" || item.has_lyrics != Some(true) {
         return None;
     }
-    let file =
-        rustyfin_services::lyrics::sidecar_path(std::path::Path::new(item.path.as_deref()?))?;
-    let codec = file.extension()?.to_str()?.to_lowercase();
-    Some(MediaStream {
-        index: streams.iter().map(|s| s.index + 1).max().unwrap_or(0),
-        stream_type: "Lyric".to_string(),
-        codec: Some(codec),
-        is_external: true,
-        path: reveal_path.then(|| file.to_string_lossy().into_owned()),
-        display_title: "Lyrics".to_string(),
-        supports_external_stream: true,
-        ..Default::default()
+    let index = streams.iter().map(|s| s.index + 1).max().unwrap_or(0);
+    let sidecar = item
+        .path
+        .as_deref()
+        .and_then(|p| rustyfin_services::lyrics::sidecar_path(std::path::Path::new(p)));
+    Some(match sidecar {
+        Some(file) => MediaStream {
+            index,
+            stream_type: "Lyric".to_string(),
+            codec: file
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_lowercase),
+            is_external: true,
+            path: reveal_path.then(|| file.to_string_lossy().into_owned()),
+            display_title: "Lyrics".to_string(),
+            supports_external_stream: true,
+            ..Default::default()
+        },
+        // In the track's own tags.
+        None => MediaStream {
+            index,
+            stream_type: "Lyric".to_string(),
+            is_external: false,
+            display_title: "Lyrics".to_string(),
+            ..Default::default()
+        },
     })
 }
 

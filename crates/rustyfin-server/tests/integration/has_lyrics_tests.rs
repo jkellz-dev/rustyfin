@@ -131,3 +131,73 @@ async fn a_lyrics_file_is_a_lyric_stream() {
     std::fs::remove_dir_all(&dir).ok();
     app.cleanup().await;
 }
+
+/// Finamp shows lyrics only for a track whose PlaybackInfo lists a `Lyric`
+/// stream, and asked for none: "lyrics don't work at all" (owner,
+/// 2026-12-14). Both a lyrics file and lyrics in the tags are listed.
+#[tokio::test]
+async fn playback_info_lists_a_tracks_lyrics() {
+    let app = common::TestApp::new().await;
+    let (uid, token) = app.create_user("listener", true).await;
+    let lib = app.create_library("Music", "music").await;
+    let dir = std::env::temp_dir().join(format!("rustyfin-pblyrics-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("01 One.mp3"), b"").unwrap();
+    std::fs::write(dir.join("01 One.lrc"), "[00:01.00]Hello\n").unwrap();
+    std::fs::write(dir.join("02 Two.mp3"), b"").unwrap();
+    let mut ids = Vec::new();
+    for (name, file, has) in [
+        ("One", "01 One.mp3", true), // a .lrc beside it
+        ("Two", "02 Two.mp3", true), // lyrics in its tags
+        ("Three", "02 Two.mp3", false),
+    ] {
+        let id = app.create_media_item(name, "Audio", lib, None).await;
+        sqlx::query("UPDATE media_items SET path = $2, has_lyrics = $3 WHERE id = $1")
+            .bind(id)
+            .bind(dir.join(file).to_string_lossy().to_string())
+            .bind(has)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO media_streams (item_id, stream_index, stream_type, codec, is_default, time_base) \
+             VALUES ($1, 0, 'Audio', 'mp3', true, '1/14112000')",
+        )
+        .bind(id)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+        ids.push(id);
+    }
+    let lyric = |info: &Value| -> Option<Value> {
+        info["MediaSources"][0]["MediaStreams"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{info}"))
+            .iter()
+            .find(|s| s["Type"] == "Lyric")
+            .cloned()
+    };
+    for (id, want) in ids.iter().zip([Some(true), Some(false), None]) {
+        let path = format!(
+            "/Items/{}/PlaybackInfo?UserId={}",
+            id.simple(),
+            uid.simple()
+        );
+        let (status, get) = app.get(&path, &token).await;
+        assert_eq!(status, StatusCode::OK, "{get}");
+        let (status, post) = app.post(&path, &serde_json::json!({}), &token).await;
+        assert_eq!(status, StatusCode::OK, "{post}");
+        for info in [&get, &post] {
+            match want {
+                Some(external) => {
+                    let s = lyric(info).unwrap_or_else(|| panic!("no Lyric stream: {info}"));
+                    assert_eq!(s["IsExternal"], external, "{info}");
+                    assert_eq!(s["Index"], 1, "after the audio stream: {info}");
+                }
+                None => assert!(lyric(info).is_none(), "{info}"),
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    app.cleanup().await;
+}
