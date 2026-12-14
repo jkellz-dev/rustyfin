@@ -190,7 +190,7 @@ jobs:
           echo "$HOME/.local/share/mbx/bin" >> "$GITHUB_PATH"
 
       - name: Install trunk
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: trunk
 
@@ -478,7 +478,7 @@ jobs:
 
       - name: Open or update the release PR
         id: release-plz
-        uses: release-plz/action@66b324fd6c72d05d2a08568492ecdd62bfb8a62b # v0.5.148
+        uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
         with:
           command: release-pr
         env:
@@ -573,7 +573,7 @@ jobs:
 
       - name: Tag a merged release PR
         id: release-plz
-        uses: release-plz/action@66b324fd6c72d05d2a08568492ecdd62bfb8a62b # v0.5.148
+        uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
         with:
           command: release
         env:
