@@ -56,3 +56,54 @@ async fn a_cover_file_gets_a_blurhash_its_item_lists() {
     std::fs::remove_dir_all(&dir).unwrap();
     app.cleanup().await;
 }
+
+/// Finamp still warned after the pass (owner, 2026-12-14): a track showing
+/// its album's cover named the cover's tag but listed no blurhash for it.
+#[tokio::test]
+async fn a_track_lists_its_albums_cover_and_blurhash() {
+    let app = common::TestApp::new().await;
+    let (uid, token) = app.create_user("viewer", false).await;
+    let lib = app.create_library("Music", "music").await;
+    let album = app.create_media_item("Alem", "MusicAlbum", lib, None).await;
+    let track = app
+        .create_media_item("Kara Toprak", "Audio", lib, Some(album))
+        .await;
+    // Never read (stored after the pass): still listed with a blurhash.
+    sqlx::query(
+        "INSERT INTO images (entity_id, image_type, path, image_index) VALUES ($1, 'Primary', '/m/alem/cover.jpg', 0)",
+    )
+    .bind(album)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+
+    let (_, item) = app
+        .get(
+            &format!("/Users/{}/Items/{}", uid.simple(), track.simple()),
+            &token,
+        )
+        .await;
+    let tag = item["AlbumPrimaryImageTag"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{item}"));
+    assert!(
+        item["ImageTags"].get("Primary").is_none(),
+        "the album's cover, not its own: {item}"
+    );
+    let hash = item["ImageBlurHashes"]["Primary"][tag]
+        .as_str()
+        .unwrap_or_else(|| panic!("{item}"));
+    assert!(hash.len() >= 6, "{item}");
+
+    let (_, album_dto) = app
+        .get(
+            &format!("/Users/{}/Items/{}", uid.simple(), album.simple()),
+            &token,
+        )
+        .await;
+    assert_eq!(
+        album_dto["ImageBlurHashes"]["Primary"][tag], hash,
+        "{album_dto}"
+    );
+    app.cleanup().await;
+}

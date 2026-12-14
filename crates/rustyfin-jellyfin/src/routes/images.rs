@@ -331,8 +331,8 @@ pub async fn get_item_images_list<D: Data>(
         infos.push(ImageInfo {
             image_type: img.image_type.clone(),
             image_index: img.image_index,
-            image_tag: tag,
-            blur_hash: img.blurhash.clone().filter(|b| !b.is_empty()),
+            image_tag: tag.clone(),
+            blur_hash: Some(super::items::image_blurhash(img, &tag)),
             height: img.height,
             width: img.width,
             size,

@@ -611,22 +611,18 @@ pub(crate) fn build_image_fields(item_images: &[Image]) -> ImageFields {
         match img.image_type.as_str() {
             "Backdrop" => {
                 backdrop_tags.push(tag.clone());
-                if let Some(bh) = img.blurhash.as_ref().filter(|b| !b.is_empty()) {
-                    blur_hashes
-                        .entry("Backdrop".to_string())
-                        .or_default()
-                        .insert(tag, bh.clone());
-                }
+                blur_hashes
+                    .entry("Backdrop".to_string())
+                    .or_default()
+                    .insert(tag.clone(), image_blurhash(img, &tag));
             }
             image_type => {
                 // Primary, Banner, Logo, Thumb, Art, Disc, etc. go into image_tags
                 image_tags.insert(image_type.to_string(), tag.clone());
-                if let Some(bh) = img.blurhash.as_ref().filter(|b| !b.is_empty()) {
-                    blur_hashes
-                        .entry(image_type.to_string())
-                        .or_default()
-                        .insert(tag, bh.clone());
-                }
+                blur_hashes
+                    .entry(image_type.to_string())
+                    .or_default()
+                    .insert(tag.clone(), image_blurhash(img, &tag));
                 // Compute aspect ratio from Primary image dimensions
                 if image_type == "Primary"
                     && let (Some(w), Some(h)) = (img.width, img.height)
@@ -706,18 +702,21 @@ pub(crate) async fn attach_series_art<D: Data>(data: &D, dtos: &mut [BaseItemDto
         {
             dto.parent_logo_item_id = Some(series);
             dto.parent_logo_image_tag = Some(image_tag(logo));
+            fill_image_blurhash(dto, logo);
         }
         if let Some(thumb) = first("Thumb")
             && !has_own(dto, "Thumb")
         {
             dto.parent_thumb_item_id = Some(series);
             dto.parent_thumb_image_tag = Some(image_tag(thumb));
+            fill_image_blurhash(dto, thumb);
         }
         if let Some(clear) = first("Art")
             && !has_own(dto, "Art")
         {
             dto.parent_art_item_id = Some(series);
             dto.parent_art_image_tag = Some(image_tag(clear));
+            fill_image_blurhash(dto, clear);
         }
         let backdrops: Vec<String> = images
             .iter()
@@ -725,6 +724,9 @@ pub(crate) async fn attach_series_art<D: Data>(data: &D, dtos: &mut [BaseItemDto
             .map(image_tag)
             .collect();
         if !backdrops.is_empty() && dto.backdrop_image_tags.as_ref().is_none_or(Vec::is_empty) {
+            for img in images.iter().filter(|img| img.image_type == "Backdrop") {
+                fill_image_blurhash(dto, img);
+            }
             dto.parent_backdrop_item_id = Some(series);
             dto.parent_backdrop_image_tags = Some(backdrops);
         }
@@ -736,6 +738,7 @@ pub(crate) async fn attach_series_art<D: Data>(data: &D, dtos: &mut [BaseItemDto
         };
         let tag = poster.id.to_string();
         dto.series_primary_image_tag = Some(tag.clone());
+        fill_image_blurhash(dto, poster);
         if dto.item_type != "Season" || has_own(dto, "Primary") {
             continue;
         }
@@ -744,12 +747,11 @@ pub(crate) async fn attach_series_art<D: Data>(data: &D, dtos: &mut [BaseItemDto
             .insert("Primary".to_string(), tag.clone());
         let hashes = dto.image_blur_hashes.get_or_insert_with(HashMap::new);
         hashes.remove("Primary");
-        if let Some(bh) = poster.blurhash.as_ref().filter(|b| !b.is_empty()) {
-            hashes
-                .entry("Primary".to_string())
-                .or_default()
-                .insert(tag, bh.clone());
-        }
+        let bh = image_blurhash(poster, &tag);
+        hashes
+            .entry("Primary".to_string())
+            .or_default()
+            .insert(tag, bh);
         if let (Some(w), Some(h)) = (poster.width, poster.height)
             && h > 0
         {
@@ -800,14 +802,19 @@ pub(crate) async fn attach_music_fields<D: Data>(
         .filter(|r| r.item_type == "MusicAlbum")
         .map(|r| r.id)
         .collect();
-    let album_art: HashMap<Uuid, String> = data
+    // Each album's cover: (tag, blurhash).
+    let album_art: HashMap<Uuid, (String, String)> = data
         .images()
         .list_by_items(&album_ids)
         .await
         .or_log_default("images::list_by_items")
         .into_iter()
         .filter(|img| img.image_type == "Primary")
-        .filter_map(|img| img.entity_id.map(|e| (e, img.id.to_string())))
+        .filter_map(|img| {
+            let tag = image_tag(&img);
+            let blurhash = image_blurhash(&img, &tag);
+            img.entity_id.map(|e| (e, (tag, blurhash)))
+        })
         .collect();
 
     // A track's artists: its tags, else its album artist.
@@ -875,12 +882,26 @@ pub(crate) async fn attach_music_fields<D: Data>(
                     if dto.production_year.is_none() {
                         dto.production_year = album.production_year;
                     }
-                    dto.album_primary_image_tag = Some(
-                        album_art
-                            .get(&album.id)
-                            .cloned()
-                            .unwrap_or_else(|| Placeholder::Square.tag().to_string()),
-                    );
+                    // Beside the tag, the cover's blurhash among the track's
+                    // own, as Jellyfin lists it: Finamp keys downloaded
+                    // artwork by it and warns the server "is not calculating
+                    // blurhashes" when it is missing (owner, 2026-12-14).
+                    // (Not for the placeholder: its shared blurhash would
+                    // be the track's key too, one cover for all.)
+                    let tag = match album_art.get(&album.id) {
+                        Some((tag, bh)) => {
+                            // A track without art of its own shows its
+                            // album's cover, as in Jellyfin: no Primary of
+                            // its own (the embedded-cover stand-in is for
+                            // albums without a cover file), so Finamp keeps
+                            // one copy per album, not one per track.
+                            drop_derived_primary(dto);
+                            fill_blurhash(dto, "Primary", tag, bh);
+                            tag.clone()
+                        }
+                        None => Placeholder::Square.tag().to_string(),
+                    };
+                    dto.album_primary_image_tag = Some(tag);
                 }
                 if let Some(name) = album_artist_of(row) {
                     dto.album_artists = Some(
@@ -975,6 +996,56 @@ pub(crate) fn ensure_primary_placeholder(dto: &mut BaseItemDto) {
         .insert(tag, blurhash);
     dto.primary_image_aspect_ratio
         .get_or_insert(placeholder.aspect_ratio());
+}
+
+/// List `blurhash` for image `tag` of kind `kind` among the item's blurhashes
+/// (Jellyfin lists those of images an item borrows from its album or series
+/// there too, keyed by their tags).
+fn fill_blurhash(dto: &mut BaseItemDto, kind: &str, tag: &str, blurhash: &str) {
+    dto.image_blur_hashes
+        .get_or_insert_with(HashMap::new)
+        .entry(kind.to_string())
+        .or_default()
+        .entry(tag.to_string())
+        .or_insert_with(|| blurhash.to_string());
+}
+
+/// Drop a Primary [`ensure_primary_placeholder`] made up (a frame, embedded
+/// cover or placeholder), keeping real artwork.
+fn drop_derived_primary(dto: &mut BaseItemDto) {
+    let Some(tags) = dto.image_tags.as_mut() else {
+        return;
+    };
+    let derived = tags.get("Primary").is_some_and(|t| {
+        t.starts_with("cover-") || t.starts_with("frame-") || t.starts_with("placeholder-")
+    });
+    if !derived {
+        return;
+    }
+    tags.remove("Primary");
+    if let Some(hashes) = dto.image_blur_hashes.as_mut() {
+        hashes.remove("Primary");
+    }
+    dto.primary_image_aspect_ratio = None;
+}
+
+/// [`fill_blurhash`] for a stored image.
+fn fill_image_blurhash(dto: &mut BaseItemDto, img: &Image) {
+    let tag = image_tag(img);
+    let bh = image_blurhash(img, &tag);
+    fill_blurhash(dto, &img.image_type, &tag, &bh);
+}
+
+/// A stored image's blurhash: the one read from its file, else (not read
+/// yet, unreadable, or a linked server's) one of its own made from its tag.
+/// Jellyfin lists one beside every image, and Finamp keys downloaded artwork
+/// by it: without one it warns the server "is not calculating blurhashes"
+/// (owner, 2026-12-14), and a shared one would show one cover for all.
+pub(crate) fn image_blurhash(img: &Image, tag: &str) -> String {
+    img.blurhash
+        .clone()
+        .filter(|b| !b.is_empty())
+        .unwrap_or_else(|| Placeholder::item_blurhash(tag))
 }
 
 /// The image tag (and cache key) of the cover embedded in a track, for an

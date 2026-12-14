@@ -6,8 +6,8 @@ use rustyfin_models::data::{Data, ImageStore};
 
 /// Images read per database round.
 const BATCH: i64 = 200;
-/// Files read at once.
-const AT_ONCE: usize = 4;
+/// Files read at once. Two: a full-size poster decodes to tens of MB.
+const AT_ONCE: usize = 2;
 
 /// Read every image file that has no blurhash yet. Returns how many were
 /// read (unreadable ones included: they are marked and not tried again).
@@ -51,9 +51,21 @@ pub async fn fill<D: Data>(data: &D) -> u64 {
             }
         }
         done += n;
+        give_back_memory();
     }
     if done > 0 {
         tracing::info!("Read the blurhash and size of {done} images");
     }
     done
+}
+
+/// Hand freed memory back to the system. Each decoded picture is a large
+/// allocation glibc keeps in its arenas once freed: the first pass over
+/// 206,000 images left the server holding 6.9 GiB (2026-12-14).
+fn give_back_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: malloc_trim only releases free heap pages; it takes no pointers.
+    unsafe {
+        libc::malloc_trim(0);
+    }
 }
