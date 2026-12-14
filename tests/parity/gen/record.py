@@ -38,6 +38,31 @@ AUTH = 'MediaBrowser Token="{{token}}"'
 # query; None: no query at all) is written as a comment naming the reason instead of an assert, so the
 # difference stays visible in the case file without failing the run.
 KNOWN_DIFFERENCES = [
+    # Finamp's requests (finamp area), under the same decisions as the
+    # routes above: a track's date is its year, and audio has no Level.
+    *[
+        (path, query, r'\.PremiereDate" ', "tracks carry only ProductionYear, not a full release date (owner decision 2026-11-14)")
+        for path, query in (
+            ("/Users/{user_id}/Items", {"IncludeItemTypes": "Audio"}),
+            ("/Users/{user_id}/Items", {"Ids": "{track_id}"}),
+            ("/Users/{user_id}/Items/{track_id}", {}),
+        )
+    ],
+    *[
+        (
+            path,
+            {},
+            r'MediaStreams\[0\]\.Level"',
+            "audio has no level: Rustyfin leaves the key out rather than send a made-up 0 (stream_details_tests)",
+        )
+        for path in ("/Users/{user_id}/Items/{track_id}", "/Items/{track_id}/PlaybackInfo")
+    ],
+    (
+        "/Users/{user_id}/Items/Latest",
+        {},
+        r'\$\[0\]\.(Container|RunTimeTicks|VideoType|ImageBlurHashes\.Backdrop)',
+        "the synthetic titles share one date added, and the two servers break the tie differently (film first or show first)",
+    ),
     (
         "/Items",
         {"IncludeItemTypes": "Audio"},
@@ -65,7 +90,7 @@ KNOWN_DIFFERENCES = [
     (
         "/Users/{user_id}/Items/Latest",
         None,
-        r'\$\[0\]\.(Container|RunTimeTicks|VideoType|Artists|ArtistItems|AlbumArtist)',
+        r'\$\[0\]\.(Container|RunTimeTicks|VideoType|Artists|ArtistItems|AlbumArtist|ImageBlurHashes\.Backdrop)',
         "the synthetic titles share one date added, and the two servers break the tie differently (film first or show first)",
     ),
     (
@@ -105,7 +130,7 @@ KNOWN_DIFFERENCES = [
     (
         "/Items/Latest",
         {},
-        r'\$\[0\]\.(Container|RunTimeTicks|VideoType|Artists|ArtistItems|AlbumArtist)',
+        r'\$\[0\]\.(Container|RunTimeTicks|VideoType|Artists|ArtistItems|AlbumArtist|ImageBlurHashes\.Backdrop)',
         "the synthetic titles share one date added, and the two servers break the tie differently (film first or show first)",
     ),
     *[
@@ -228,8 +253,8 @@ KNOWN_DIFFERENCES = [
     (
         "/Items",
         {"Years": "{year}"},
-        r'Items\[0\]\.AirDays"',
-        "the year asked is each server's first listed: Jellyfin's is 2021 (a show; its test album has no year), Rustyfin's is 2019 (the album), and an album has no AirDays",
+        r'Items\[0\]\.(AirDays|Container|VideoType|ImageBlurHashes\.Backdrop)"',
+        "the year asked is each server's first listed: Jellyfin's is 2020 (a film; its test album has no year), Rustyfin's is 2019 (the album, from its folder name), and an album has no AirDays, container, video type or backdrop",
     ),
     *[
         (
@@ -463,6 +488,35 @@ REQUESTS = [
     ("plezy", "GET", "/MediaSegments/{track_id}", {}, True, None),
     ("plezy", "GET", "/Audio/{track_id}/Lyrics", {}, True, None),
     ("plezy", "GET", "/Audio/{movie_id}/Lyrics", {}, True, None),
+    # Finamp (music), from the owner's desktop session (2026-12-14 request
+    # log, [Finamp] and [Dart] lines): one exact query per route shape. Its
+    # Random sorts are recorded by SortName (a random first item would make
+    # the shapes flaky), and its play reports and favourite writes are left
+    # out (they change the parity user's data other cases read).
+    ("finamp", "GET", "/Users/{user_id}/Views", {}, True, None),
+    ("finamp", "GET", "/Users/{user_id}", {}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items", {'IncludeItemTypes': 'MusicAlbum', 'ParentId': '{music_lib_id}', 'Recursive': 'true', 'SortBy': 'DateCreated,SortName', 'SortOrder': 'Descending', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName', 'StartIndex': '0', 'Limit': '25'}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items", {'IncludeItemTypes': 'MusicAlbum', 'ParentId': '{music_lib_id}', 'Recursive': 'true', 'SortBy': 'SortName', 'SortOrder': 'Ascending', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName', 'StartIndex': '0', 'Limit': '100'}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items", {'IncludeItemTypes': 'MusicAlbum', 'ParentId': '{music_lib_id}', 'Recursive': 'true', 'SortBy': 'SortName', 'SortOrder': 'Ascending', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName', 'SearchTerm': 'test', 'StartIndex': '0', 'Limit': '100'}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items", {'IncludeItemTypes': 'MusicAlbum', 'ParentId': '{music_lib_id}', 'Recursive': 'true', 'SortBy': 'SortName', 'SortOrder': 'Ascending', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName', 'Filters': 'IsFavorite', 'StartIndex': '0', 'Limit': '25'}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items", {'IncludeItemTypes': 'MusicAlbum', 'ParentId': '{music_lib_id}', 'AlbumArtistIds': '{artist_id}', 'Recursive': 'true', 'SortBy': 'PremiereDate,SortName', 'SortOrder': 'ascending', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName'}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items", {'IncludeItemTypes': 'MusicAlbum', 'ParentId': '{music_lib_id}', 'ArtistIds': '{artist_id}', 'Recursive': 'true', 'SortBy': 'PremiereDate,SortName', 'SortOrder': 'ascending', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName'}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items", {'IncludeItemTypes': 'Audio', 'ParentId': '{music_lib_id}', 'AlbumArtistIds': '{artist_id}', 'Recursive': 'true', 'SortBy': 'PremiereDate,Album,ParentIndexNumber,IndexNumber,SortName', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName'}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items", {'IncludeItemTypes': 'Audio', 'ParentId': '{music_lib_id}', 'ArtistIds': '{artist_id}', 'Recursive': 'true', 'SortBy': 'PremiereDate,Album,ParentIndexNumber,IndexNumber,SortName', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName'}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items", {'IncludeItemTypes': 'Audio', 'ParentId': '{music_lib_id}', 'AlbumArtistIds': '{artist_id}', 'Recursive': 'true', 'SortBy': 'PlayCount,SortName', 'SortOrder': 'descending', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName', 'Limit': '5'}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items", {'IncludeItemTypes': 'Audio', 'ParentId': '{music_lib_id}', 'AlbumArtistIds': '{artist_id}', 'Recursive': 'true', 'SortBy': 'SortName', 'SortOrder': 'descending', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName', 'IsFavorite': 'true', 'Limit': '5'}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items", {'IncludeItemTypes': 'Audio', 'ParentId': '{music_lib_id}', 'Recursive': 'true', 'SortBy': 'DatePlayed,SortName', 'SortOrder': 'Ascending', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName', 'Filters': 'IsFavorite', 'StartIndex': '0', 'Limit': '25'}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items", {'IncludeItemTypes': 'Playlist', 'Recursive': 'true', 'SortBy': 'DateCreated', 'SortOrder': 'Descending', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName', 'StartIndex': '0', 'Limit': '25'}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items", {'IncludeItemTypes': 'Playlist', 'Recursive': 'true', 'SortBy': 'SortName', 'SortOrder': 'Ascending', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName', 'SearchTerm': 'test', 'StartIndex': '0', 'Limit': '100'}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items", {'Ids': '{track_id}', 'Recursive': 'true', 'Fields': 'People'}, True, None),
+    ("finamp", "GET", "/Artists/AlbumArtists", {'ParentId': '{music_lib_id}', 'Recursive': 'true', 'SortBy': 'SortName', 'SortOrder': 'Ascending', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName', 'EnableUserData': 'true', 'StartIndex': '0', 'Limit': '100', 'UserId': '{user_id}'}, True, None),
+    ("finamp", "GET", "/Artists/AlbumArtists", {'ParentId': '{music_lib_id}', 'Recursive': 'true', 'SortBy': 'SortName', 'SortOrder': 'Ascending', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName', 'SearchTerm': 'test', 'EnableUserData': 'true', 'StartIndex': '0', 'Limit': '100', 'UserId': '{user_id}'}, True, None),
+    ("finamp", "GET", "/Genres", {'ParentId': '{music_lib_id}', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName', 'SortBy': 'SortName', 'SortOrder': 'Ascending', 'StartIndex': '0', 'Limit': '100'}, True, None),
+    ("finamp", "GET", "/Genres", {'ParentId': '{music_lib_id}', 'Fields': 'ChildCount,DateCreated,DateLastMediaAdded,Etag,Genres,ParentId,ProviderIds,Tags,SortName', 'SortBy': 'SortName', 'SortOrder': 'Ascending', 'SearchTerm': 'test', 'StartIndex': '0', 'Limit': '100'}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items/{album_id}", {}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items/{track_id}", {}, True, None),
+    ("finamp", "GET", "/Users/{user_id}/Items/{artist_id}", {}, True, None),
+    ("finamp", "GET", "/Items/{track_id}/PlaybackInfo", {'UserId': '{user_id}'}, True, None),
     # Fifth slice (2026-11-22): every route Jellyfin serves that a client may read,
     # from the route catalog (tests/parity/ROUTES.md, tools/route_catalog.py). Finamp
     # played tracks from /Items/{id}/File, which no case asked and Rustyfin lacked.

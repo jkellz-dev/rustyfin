@@ -121,6 +121,8 @@ jsonpath "$.SearchHints[0].Id" isString
 jsonpath "$.SearchHints[0].Name" isString
 jsonpath "$.SearchHints[0].ProductionYear" isNumber
 jsonpath "$.SearchHints[0].PrimaryImageTag" isString
+jsonpath "$.SearchHints[0].BackdropImageTag" isString
+jsonpath "$.SearchHints[0].BackdropImageItemId" isString
 jsonpath "$.SearchHints[0].Type" isString
 jsonpath "$.SearchHints[0].RunTimeTicks" isNumber
 jsonpath "$.SearchHints[0].MediaType" isString
@@ -145,6 +147,8 @@ jsonpath "$.Items[0].IndexNumber" isNumber
 jsonpath "$.Items[0].ParentIndexNumber" isNumber
 jsonpath "$.Items[0].IsFolder" isBoolean
 jsonpath "$.Items[0].Type" isString
+jsonpath "$.Items[0].ParentBackdropItemId" isString
+jsonpath "$.Items[0].ParentBackdropImageTags" isCollection
 jsonpath "$.Items[0].UserData" exists
 jsonpath "$.Items[0].UserData.PlaybackPositionTicks" isNumber
 jsonpath "$.Items[0].UserData.PlayCount" isNumber
@@ -155,6 +159,7 @@ jsonpath "$.Items[0].UserData.ItemId" isString
 jsonpath "$.Items[0].SeriesName" isString
 jsonpath "$.Items[0].SeriesId" isString
 jsonpath "$.Items[0].SeasonId" isString
+jsonpath "$.Items[0].SeriesPrimaryImageTag" isString
 jsonpath "$.Items[0].SeasonName" isString
 jsonpath "$.Items[0].VideoType" isString
 jsonpath "$.Items[0].ImageTags" exists
@@ -162,6 +167,7 @@ jsonpath "$.Items[0].ImageTags.Primary" isString
 jsonpath "$.Items[0].BackdropImageTags" isCollection
 jsonpath "$.Items[0].ImageBlurHashes" exists
 jsonpath "$.Items[0].ImageBlurHashes.Primary" exists
+jsonpath "$.Items[0].ImageBlurHashes.Backdrop" exists
 jsonpath "$.Items[0].LocationType" isString
 jsonpath "$.Items[0].MediaType" isString
 jsonpath "$.TotalRecordCount" isNumber
@@ -341,9 +347,13 @@ jsonpath "$.SpecialFeatureCount" isNumber
 jsonpath "$.DisplayPreferencesId" isString
 jsonpath "$.AirDays" isCollection
 jsonpath "$.Tags" isCollection
+jsonpath "$.PrimaryImageAspectRatio" isNumber
 jsonpath "$.ImageTags" exists
+jsonpath "$.ImageTags.Primary" isString
 jsonpath "$.BackdropImageTags" isCollection
 jsonpath "$.ImageBlurHashes" exists
+jsonpath "$.ImageBlurHashes.Backdrop" exists
+jsonpath "$.ImageBlurHashes.Primary" exists
 jsonpath "$.LocationType" isString
 jsonpath "$.MediaType" isString
 jsonpath "$.LockedFields" isCollection
@@ -387,6 +397,7 @@ jsonpath "$.Items[0].AlbumArtists" isCollection
 jsonpath "$.Items[0].AlbumArtists[0].Name" isString
 jsonpath "$.Items[0].AlbumArtists[0].Id" isString
 jsonpath "$.Items[0].ImageTags" exists
+jsonpath "$.Items[0].ImageTags.Primary" isString
 jsonpath "$.Items[0].BackdropImageTags" isCollection
 jsonpath "$.Items[0].ImageBlurHashes" exists
 jsonpath "$.Items[0].ImageBlurHashes.Primary" exists
@@ -449,6 +460,8 @@ jsonpath "$.Items[0].Id" isString
 jsonpath "$.Items[0].IndexNumber" isNumber
 jsonpath "$.Items[0].IsFolder" isBoolean
 jsonpath "$.Items[0].Type" isString
+jsonpath "$.Items[0].ParentBackdropItemId" isString
+jsonpath "$.Items[0].ParentBackdropImageTags" isCollection
 jsonpath "$.Items[0].UserData" exists
 jsonpath "$.Items[0].UserData.UnplayedItemCount" isNumber
 jsonpath "$.Items[0].UserData.PlaybackPositionTicks" isNumber
@@ -459,9 +472,13 @@ jsonpath "$.Items[0].UserData.Key" isString
 jsonpath "$.Items[0].UserData.ItemId" isString
 jsonpath "$.Items[0].SeriesName" isString
 jsonpath "$.Items[0].SeriesId" isString
+jsonpath "$.Items[0].PrimaryImageAspectRatio" isNumber
+jsonpath "$.Items[0].SeriesPrimaryImageTag" isString
 jsonpath "$.Items[0].ImageTags" exists
 jsonpath "$.Items[0].BackdropImageTags" isCollection
 jsonpath "$.Items[0].ImageBlurHashes" exists
+jsonpath "$.Items[0].ImageBlurHashes.Backdrop" exists
+jsonpath "$.Items[0].ImageBlurHashes.Primary" exists
 jsonpath "$.Items[0].LocationType" isString
 jsonpath "$.Items[0].MediaType" isString
 jsonpath "$.TotalRecordCount" isNumber
@@ -484,6 +501,8 @@ jsonpath "$.Items[0].Id" isString
 jsonpath "$.Items[0].IndexNumber" isNumber
 jsonpath "$.Items[0].IsFolder" isBoolean
 jsonpath "$.Items[0].Type" isString
+jsonpath "$.Items[0].ParentBackdropItemId" isString
+jsonpath "$.Items[0].ParentBackdropImageTags" isCollection
 jsonpath "$.Items[0].UserData" exists
 jsonpath "$.Items[0].UserData.UnplayedItemCount" isNumber
 jsonpath "$.Items[0].UserData.PlaybackPositionTicks" isNumber
@@ -494,9 +513,13 @@ jsonpath "$.Items[0].UserData.Key" isString
 jsonpath "$.Items[0].UserData.ItemId" isString
 jsonpath "$.Items[0].SeriesName" isString
 jsonpath "$.Items[0].SeriesId" isString
+jsonpath "$.Items[0].PrimaryImageAspectRatio" isNumber
+jsonpath "$.Items[0].SeriesPrimaryImageTag" isString
 jsonpath "$.Items[0].ImageTags" exists
 jsonpath "$.Items[0].BackdropImageTags" isCollection
 jsonpath "$.Items[0].ImageBlurHashes" exists
+jsonpath "$.Items[0].ImageBlurHashes.Backdrop" exists
+jsonpath "$.Items[0].ImageBlurHashes.Primary" exists
 jsonpath "$.Items[0].LocationType" isString
 jsonpath "$.Items[0].MediaType" isString
 jsonpath "$.TotalRecordCount" isNumber
@@ -532,6 +555,7 @@ jsonpath "$.Items[0].ImageTags" exists
 jsonpath "$.Items[0].ImageTags.Primary" isString
 jsonpath "$.Items[0].BackdropImageTags" isCollection
 jsonpath "$.Items[0].ImageBlurHashes" exists
+jsonpath "$.Items[0].ImageBlurHashes.Backdrop" exists
 jsonpath "$.Items[0].ImageBlurHashes.Primary" exists
 jsonpath "$.Items[0].LocationType" isString
 jsonpath "$.Items[0].MediaType" isString
@@ -645,6 +669,7 @@ jsonpath "$.Items[0].ImageTags" exists
 jsonpath "$.Items[0].ImageTags.Primary" isString
 jsonpath "$.Items[0].BackdropImageTags" isCollection
 jsonpath "$.Items[0].ImageBlurHashes" exists
+jsonpath "$.Items[0].ImageBlurHashes.Backdrop" exists
 jsonpath "$.Items[0].ImageBlurHashes.Primary" exists
 jsonpath "$.Items[0].LocationType" isString
 jsonpath "$.Items[0].MediaType" isString

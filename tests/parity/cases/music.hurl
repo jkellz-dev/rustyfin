@@ -84,8 +84,10 @@ jsonpath "$.Items[0].UserData.ItemId" isString
 jsonpath "$.Items[0].RecursiveItemCount" isNumber
 jsonpath "$.Items[0].ChildCount" isNumber
 jsonpath "$.Items[0].ImageTags" exists
+jsonpath "$.Items[0].ImageTags.Primary" isString
 jsonpath "$.Items[0].BackdropImageTags" isCollection
 jsonpath "$.Items[0].ImageBlurHashes" exists
+jsonpath "$.Items[0].ImageBlurHashes.Primary" exists
 jsonpath "$.Items[0].LocationType" isString
 jsonpath "$.Items[0].MediaType" isString
 jsonpath "$.TotalRecordCount" isNumber
@@ -223,6 +225,7 @@ jsonpath "$.Items[0].AlbumArtists" isCollection
 jsonpath "$.Items[0].AlbumArtists[0].Name" isString
 jsonpath "$.Items[0].AlbumArtists[0].Id" isString
 jsonpath "$.Items[0].ImageTags" exists
+jsonpath "$.Items[0].ImageTags.Primary" isString
 jsonpath "$.Items[0].BackdropImageTags" isCollection
 jsonpath "$.Items[0].ImageBlurHashes" exists
 jsonpath "$.Items[0].ImageBlurHashes.Primary" exists
@@ -314,7 +317,7 @@ jsonpath "$[0]" exists
 jsonpath "$[0].Name" isString
 jsonpath "$[0].ServerId" isString
 jsonpath "$[0].Id" isString
-jsonpath "$[0].RunTimeTicks" isNumber
+# known difference, not asserted: jsonpath "$[0].RunTimeTicks" isNumber (the synthetic titles share one date added, and the two servers break the tie differently (film first or show first))
 jsonpath "$[0].IsFolder" isBoolean
 jsonpath "$[0].Type" isString
 jsonpath "$[0].UserData" exists
@@ -375,6 +378,8 @@ jsonpath "$.Items[0].IndexNumber" isNumber
 jsonpath "$.Items[0].ParentIndexNumber" isNumber
 jsonpath "$.Items[0].IsFolder" isBoolean
 jsonpath "$.Items[0].Type" isString
+jsonpath "$.Items[0].ParentBackdropItemId" isString
+jsonpath "$.Items[0].ParentBackdropImageTags" isCollection
 jsonpath "$.Items[0].UserData" exists
 jsonpath "$.Items[0].UserData.PlaybackPositionTicks" isNumber
 jsonpath "$.Items[0].UserData.PlayCount" isNumber
@@ -385,6 +390,7 @@ jsonpath "$.Items[0].UserData.ItemId" isString
 jsonpath "$.Items[0].SeriesName" isString
 jsonpath "$.Items[0].SeriesId" isString
 jsonpath "$.Items[0].SeasonId" isString
+jsonpath "$.Items[0].SeriesPrimaryImageTag" isString
 jsonpath "$.Items[0].SeasonName" isString
 jsonpath "$.Items[0].VideoType" isString
 jsonpath "$.Items[0].ImageTags" exists
@@ -392,6 +398,7 @@ jsonpath "$.Items[0].ImageTags.Primary" isString
 jsonpath "$.Items[0].BackdropImageTags" isCollection
 jsonpath "$.Items[0].ImageBlurHashes" exists
 jsonpath "$.Items[0].ImageBlurHashes.Primary" exists
+jsonpath "$.Items[0].ImageBlurHashes.Backdrop" exists
 jsonpath "$.Items[0].LocationType" isString
 jsonpath "$.Items[0].MediaType" isString
 jsonpath "$.TotalRecordCount" isNumber

@@ -45,6 +45,14 @@ SERVERS = {
             "Tailscale-User-Login: parity@example.com\nTailscale-User-Name: parity\nTailscale-User-Groups: admin\n"
         ),
         "body": '{ "Username": "parity", "Pw": "" }',
+        # Every request carries the proxy's identity, as behind Tailscale
+        # (Rustyfin answers 401 to a token alone behind forward auth). The
+        # nightly run's hurl wrapper adds these itself (parity.yml).
+        "headers": [
+            "Tailscale-User-Login: parity@example.com",
+            "Tailscale-User-Name: parity",
+            "Tailscale-User-Groups: admin",
+        ],
     },
 }
 
@@ -66,8 +74,11 @@ def put_file(path, text):
         kubectl("exec", "-i", RUNNER, "--", "sh", "-c", f"cat > {path}", stdin=text)
 
 
-def hurl(file_in_runner, variables, *flags):
+def hurl(file_in_runner, variables, *flags, server=None):
     args = ["hurl", "--json", "--no-color", *flags]
+    if server and not LOCAL:
+        for h in SERVERS[server].get("headers", []):
+            args += ["--header", h]
     for k, v in variables.items():
         args += ["--variable", f"{k}={v}"]
     args.append(file_in_runner)
@@ -103,19 +114,104 @@ def summarize(message):
     return f"{head}: {src} ({actual})" if src else f"{head} ({actual})"
 
 
+# Rules every item in every answer keeps, whatever the case asserts: shapes
+# alone missed a cover named without its blurhash (owner, 2026-12-14), which
+# made Finamp warn the server "is not calculating blurhashes".
+IMAGE_TAG_FIELDS = [
+    ("AlbumPrimaryImageTag", "Primary"),
+    ("SeriesPrimaryImageTag", "Primary"),
+    ("ParentLogoImageTag", "Logo"),
+    ("ParentThumbImageTag", "Thumb"),
+    ("ParentArtImageTag", "Art"),
+]
+
+
+def named_images(item):
+    """(kind, tag) of every image an item names: its own and those it borrows."""
+    out = []
+    tags = item.get("ImageTags")
+    if isinstance(tags, dict):
+        out += [(k, v) for k, v in tags.items() if isinstance(v, str)]
+    for field in ("BackdropImageTags", "ParentBackdropImageTags"):
+        for tag in item.get(field) or []:
+            if isinstance(tag, str):
+                out.append(("Backdrop", tag))
+    for field, kind in IMAGE_TAG_FIELDS:
+        if isinstance(item.get(field), str):
+            out.append((kind, item[field]))
+    return out
+
+
+def rule_breaks(node, where="$"):
+    """Every image an item names has a blurhash under its tag, as Jellyfin
+    always sends (Finamp keys downloaded artwork by it)."""
+    found = []
+    if isinstance(node, list):
+        for i, child in enumerate(node):
+            found += rule_breaks(child, f"{where}[{i}]")
+    elif isinstance(node, dict):
+        hashes = node.get("ImageBlurHashes") if isinstance(node.get("ImageBlurHashes"), dict) else {}
+        for kind, tag in named_images(node):
+            if not (hashes.get(kind) or {}).get(tag):
+                label = node.get("Type") or "item"
+                found.append(f"{where} ({label}): {kind} image {tag} has no blurhash")
+        for key, child in node.items():
+            if isinstance(child, (dict, list)) and key != "ImageBlurHashes":
+                found += rule_breaks(child, f"{where}.{key}")
+    return found
+
+
+def check_rules(server, ran, token, user_id):
+    """Ask every GET the cases made once more, read the bodies, check the rules.
+    Returns {(case, line): [breaks]}."""
+    base = SERVERS[server]["base_url"]
+    gets = [(case, line, call) for case, line, call in ran if call.get("method") == "GET"]
+    if not gets:
+        return {}
+    text = ""
+    for _, _, call in gets:
+        text += f"GET {call['url']}\n"
+        for h in call.get("headers", []):
+            if h["name"].lower() in ("authorization", "x-emby-token", "x-mediabrowser-token"):
+                text += f"{h['name']}: {h['value']}\n"
+        text += "HTTP *\n[Captures]\nbody: body\n\n"
+    put_file(f"{WORK}/rules.hurl", text)
+    res = hurl(
+        f"{WORK}/rules.hurl",
+        {"base_url": base, "token": token, "user_id": user_id},
+        "--continue-on-error",
+        server=server,
+    )
+    breaks = {}
+    for (case, line, _), e in zip(gets, res["entries"]):
+        caps = {c["name"]: c["value"] for c in e.get("captures", [])}
+        try:
+            body = json.loads(caps.get("body") or "null")
+        except json.JSONDecodeError:
+            continue
+        found = rule_breaks(body)
+        if found:
+            breaks[(case, line)] = found
+    return breaks
+
+
 def run_server(server, cases):
     token, user_id = login(server)
     base = SERVERS[server]["base_url"]
     results = {}
+    ran = []
     for case in cases:
         res = hurl(
             f"{WORK}/cases/{case.name}",
             {"base_url": base, "token": token, "user_id": user_id},
             "--continue-on-error",
+            server=server,
         )
         rows = []
         for e in res["entries"]:
             call = e["calls"][0]["request"] if e.get("calls") else {}
+            if call:
+                ran.append((case.stem, e["line"], call))
             failed = [a for a in e.get("asserts", []) if not a["success"]]
             rows.append(
                 {
@@ -127,6 +223,16 @@ def run_server(server, cases):
                 }
             )
         results[case.stem] = rows
+    # The case's preamble lookups are GETs too; their answers obey the rules.
+    for (case, line), found in check_rules(server, ran, token, user_id).items():
+        for row in results[case]:
+            if row["line"] == line:
+                row["failed"] += [f"rule: {f}" for f in found]
+                break
+        else:
+            results[case].append(
+                {"line": line, "request": "(lookup)", "asserts": 0, "failed": [f"rule: {f}" for f in found], "no_response": False}
+            )
     return results
 
 

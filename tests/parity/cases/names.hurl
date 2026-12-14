@@ -328,6 +328,8 @@ jsonpath "$.Type" isString
 jsonpath "$.People" isCollection
 jsonpath "$.Studios" isCollection
 jsonpath "$.GenreItems" isCollection
+jsonpath "$.GenreItems[0].Name" isString
+jsonpath "$.GenreItems[0].Id" isString
 jsonpath "$.LocalTrailerCount" isNumber
 jsonpath "$.UserData" exists
 jsonpath "$.UserData.PlaybackPositionTicks" isNumber
@@ -341,9 +343,12 @@ jsonpath "$.ChildCount" isNumber
 jsonpath "$.SpecialFeatureCount" isNumber
 jsonpath "$.DisplayPreferencesId" isString
 jsonpath "$.Tags" isCollection
+jsonpath "$.PrimaryImageAspectRatio" isNumber
 jsonpath "$.ImageTags" exists
+jsonpath "$.ImageTags.Primary" isString
 jsonpath "$.BackdropImageTags" isCollection
 jsonpath "$.ImageBlurHashes" exists
+jsonpath "$.ImageBlurHashes.Primary" exists
 jsonpath "$.LocationType" isString
 jsonpath "$.MediaType" isString
 jsonpath "$.LockedFields" isCollection
@@ -591,21 +596,25 @@ jsonpath "$.Items" isCollection
 jsonpath "$.Items[0].Name" isString
 jsonpath "$.Items[0].ServerId" isString
 jsonpath "$.Items[0].Id" isString
+# known difference, not asserted: jsonpath "$.Items[0].Container" isString (the year asked is each server's first listed: Jellyfin's is 2020 (a film; its test album has no year), Rustyfin's is 2019 (the album, from its folder name), and an album has no AirDays, container, video type or backdrop)
+jsonpath "$.Items[0].RunTimeTicks" isNumber
 jsonpath "$.Items[0].ProductionYear" isNumber
 jsonpath "$.Items[0].IsFolder" isBoolean
 jsonpath "$.Items[0].Type" isString
 jsonpath "$.Items[0].UserData" exists
-jsonpath "$.Items[0].UserData.UnplayedItemCount" isNumber
 jsonpath "$.Items[0].UserData.PlaybackPositionTicks" isNumber
 jsonpath "$.Items[0].UserData.PlayCount" isNumber
 jsonpath "$.Items[0].UserData.IsFavorite" isBoolean
 jsonpath "$.Items[0].UserData.Played" isBoolean
 jsonpath "$.Items[0].UserData.Key" isString
 jsonpath "$.Items[0].UserData.ItemId" isString
-# known difference, not asserted: jsonpath "$.Items[0].AirDays" isCollection (the year asked is each server's first listed: Jellyfin's is 2021 (a show; its test album has no year), Rustyfin's is 2019 (the album), and an album has no AirDays)
+# known difference, not asserted: jsonpath "$.Items[0].VideoType" isString (the year asked is each server's first listed: Jellyfin's is 2020 (a film; its test album has no year), Rustyfin's is 2019 (the album, from its folder name), and an album has no AirDays, container, video type or backdrop)
 jsonpath "$.Items[0].ImageTags" exists
+jsonpath "$.Items[0].ImageTags.Primary" isString
 jsonpath "$.Items[0].BackdropImageTags" isCollection
 jsonpath "$.Items[0].ImageBlurHashes" exists
+# known difference, not asserted: jsonpath "$.Items[0].ImageBlurHashes.Backdrop" exists (the year asked is each server's first listed: Jellyfin's is 2020 (a film; its test album has no year), Rustyfin's is 2019 (the album, from its folder name), and an album has no AirDays, container, video type or backdrop)
+jsonpath "$.Items[0].ImageBlurHashes.Primary" exists
 jsonpath "$.Items[0].LocationType" isString
 jsonpath "$.Items[0].MediaType" isString
 jsonpath "$.TotalRecordCount" isNumber

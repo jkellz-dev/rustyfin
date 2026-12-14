@@ -19,7 +19,8 @@ retry: 60
 retry-interval: 2000
 HTTP 200
 [Asserts]
-jsonpath "$.TotalRecordCount" == 2
+# Two in the Test Album, one in the Unboxed Album.
+jsonpath "$.TotalRecordCount" == 3
 
 GET {{base_url}}/Items?Recursive=true&IncludeItemTypes=Episode
 Authorization: MediaBrowser Token="{{token}}"
