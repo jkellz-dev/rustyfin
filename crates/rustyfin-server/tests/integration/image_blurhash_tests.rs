@@ -109,3 +109,98 @@ async fn a_track_lists_its_albums_cover_and_blurhash() {
     );
     app.cleanup().await;
 }
+
+/// Every image any list names carries a blurhash under its tag: Finamp
+/// warned with nothing downloaded, from browsing alone (owner, 2026-12-14).
+fn assert_every_image_has_a_blurhash(item: &serde_json::Value) {
+    let hash = |kind: &str, tag: &str| {
+        item["ImageBlurHashes"][kind][tag]
+            .as_str()
+            .unwrap_or_else(|| panic!("{kind} {tag} has no blurhash: {item}"))
+            .to_string()
+    };
+    for (kind, tag) in item["ImageTags"].as_object().into_iter().flatten() {
+        hash(kind, tag.as_str().unwrap());
+    }
+    for field in ["BackdropImageTags", "ParentBackdropImageTags"] {
+        for tag in item[field].as_array().into_iter().flatten() {
+            hash("Backdrop", tag.as_str().unwrap());
+        }
+    }
+    for (field, kind) in [
+        ("AlbumPrimaryImageTag", "Primary"),
+        ("SeriesPrimaryImageTag", "Primary"),
+        ("ParentLogoImageTag", "Logo"),
+        ("ParentThumbImageTag", "Thumb"),
+        ("ParentArtImageTag", "Art"),
+    ] {
+        if let Some(tag) = item[field].as_str() {
+            hash(kind, tag);
+        }
+    }
+}
+
+#[tokio::test]
+async fn every_list_finamp_reads_names_images_with_blurhashes() {
+    let app = common::TestApp::new().await;
+    let (uid, token) = app.create_user("viewer", true).await;
+    let music = app.create_library("Music", "music").await;
+    let album = app
+        .create_media_item("Alem", "MusicAlbum", music, None)
+        .await;
+    let track = app
+        .create_media_item("Kara Toprak", "Audio", music, Some(album))
+        .await;
+    sqlx::query("UPDATE media_items SET genres = ARRAY['Psych'] WHERE id = ANY($1)")
+        .bind(vec![album, track])
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO images (entity_id, image_type, path, image_index) VALUES ($1, 'Primary', '/m/alem/cover.jpg', 0)",
+    )
+    .bind(album)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    rustyfin_data::repo::libraries::mark_scanned(
+        &app.pool,
+        music,
+        std::time::Duration::from_secs(1),
+    )
+    .await
+    .unwrap();
+
+    let u = uid.simple();
+    let lib = music.simple();
+    for path in [
+        format!("/Users/{u}/Views"),
+        format!("/Users/{u}/Items?ParentId={lib}&Recursive=true&IncludeItemTypes=MusicAlbum,Audio"),
+        format!("/Users/{u}/Items/Latest?ParentId={lib}&IncludeItemTypes=Audio"),
+        format!("/MusicGenres?ParentId={lib}"),
+        format!("/Genres?ParentId={lib}"),
+        format!("/Artists/AlbumArtists?ParentId={lib}"),
+        format!("/Users/{u}/Items/{}", track.simple()),
+    ] {
+        let (status, body) = app.get(&path, &token).await;
+        assert_eq!(status, axum::http::StatusCode::OK, "{path}: {body}");
+        let items: Vec<serde_json::Value> = match body.get("Items") {
+            Some(list) => list.as_array().cloned().unwrap_or_default(),
+            None => match body.as_array() {
+                Some(list) => list.clone(),
+                None => vec![body.clone()],
+            },
+        };
+        for item in &items {
+            assert_every_image_has_a_blurhash(item);
+        }
+    }
+    let (_, genres) = app
+        .get(&format!("/MusicGenres?ParentId={lib}"), &token)
+        .await;
+    assert!(
+        genres["Items"][0]["ImageTags"]["Primary"].is_string(),
+        "the album cover: {genres}"
+    );
+    app.cleanup().await;
+}

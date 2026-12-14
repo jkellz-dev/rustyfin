@@ -83,6 +83,7 @@ fn list_defaults(dto: &mut BaseItemDto) {
     dto.image_tags.get_or_insert_with(HashMap::new);
     dto.backdrop_image_tags.get_or_insert_with(Vec::new);
     dto.image_blur_hashes.get_or_insert_with(HashMap::new);
+    super::items::fill_missing_blurhashes(dto);
     dto.location_type
         .get_or_insert_with(|| "FileSystem".to_string());
     dto.media_type.get_or_insert_with(|| "Unknown".to_string());

@@ -395,6 +395,7 @@ pub(crate) fn with_jellyfin_defaults(dto: &mut BaseItemDto) {
         dto.display_preferences_id = Some(dto.id.simple().to_string());
     }
     ensure_primary_placeholder(dto);
+    fill_missing_blurhashes(dto);
     if dto.item_type == "Series" {
         dto.air_days.get_or_insert_with(Vec::new);
     }
@@ -650,6 +651,7 @@ pub(crate) fn apply_images_to_dto(dto: &mut BaseItemDto, item_images: &[Image]) 
     dto.image_blur_hashes = fields.image_blur_hashes;
     dto.primary_image_aspect_ratio = fields.primary_image_aspect_ratio;
     ensure_primary_placeholder(dto);
+    fill_missing_blurhashes(dto);
 }
 
 /// Seasons and episodes name their show's poster (`SeriesPrimaryImageTag`), and a
@@ -757,6 +759,9 @@ pub(crate) async fn attach_series_art<D: Data>(data: &D, dtos: &mut [BaseItemDto
         {
             dto.primary_image_aspect_ratio = Some(f64::from(w) / f64::from(h));
         }
+    }
+    for dto in dtos.iter_mut() {
+        fill_missing_blurhashes(dto);
     }
 }
 
@@ -955,6 +960,9 @@ pub(crate) async fn attach_music_fields<D: Data>(
             _ => {}
         }
     }
+    for dto in dtos.iter_mut() {
+        fill_missing_blurhashes(dto);
+    }
 }
 
 /// An item without primary artwork names the placeholder in its shape, which
@@ -1027,6 +1035,50 @@ fn drop_derived_primary(dto: &mut BaseItemDto) {
         hashes.remove("Primary");
     }
     dto.primary_image_aspect_ratio = None;
+}
+
+/// Give every image the item names (its own, its album's, its show's) a
+/// blurhash when it has none, one of its own made from the tag. Jellyfin
+/// never names an image without one, and Finamp warns the server "is not
+/// calculating blurhashes" as soon as it shows one item that does: a genre
+/// or a person was enough (owner, 2026-12-14, desktop Finamp, nothing
+/// downloaded).
+pub(crate) fn fill_missing_blurhashes(dto: &mut BaseItemDto) {
+    let mut named: Vec<(String, String)> = Vec::new();
+    for (kind, tag) in dto.image_tags.iter().flatten() {
+        named.push((kind.clone(), tag.clone()));
+    }
+    for tag in dto
+        .backdrop_image_tags
+        .iter()
+        .flatten()
+        .chain(dto.parent_backdrop_image_tags.iter().flatten())
+    {
+        named.push(("Backdrop".to_string(), tag.clone()));
+    }
+    for (kind, tag) in [
+        ("Primary", &dto.album_primary_image_tag),
+        ("Primary", &dto.series_primary_image_tag),
+        ("Logo", &dto.parent_logo_image_tag),
+        ("Thumb", &dto.parent_thumb_image_tag),
+        ("Art", &dto.parent_art_image_tag),
+    ] {
+        if let Some(tag) = tag {
+            named.push((kind.to_string(), tag.clone()));
+        }
+    }
+    if named.is_empty() {
+        return;
+    }
+    let hashes = dto.image_blur_hashes.get_or_insert_with(HashMap::new);
+    for (kind, tag) in named {
+        let blurhash = Placeholder::item_blurhash(&tag);
+        hashes
+            .entry(kind)
+            .or_default()
+            .entry(tag)
+            .or_insert(blurhash);
+    }
 }
 
 /// [`fill_blurhash`] for a stored image.
