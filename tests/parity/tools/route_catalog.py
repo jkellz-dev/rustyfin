@@ -68,6 +68,8 @@ BOUNDARIES = [
     (r"POST|DELETE", r"/videos/mergeversions|/videos/{}/alternatesources",
      "versions are grouped from file names and provider ids, not by hand"),
     (r"POST", r"/users/{}", "forward auth: a user's name comes from the proxy"),
+    (r"GET", r"/videos/{}/live\.m3u8|/videos/{}/hls/{}/.*|/audio/{}/hls/{}/stream\.(aac|mp3)",
+     "old-style HLS for Emby-era clients; clients use master.m3u8 (owner, 2026-12-13)"),
     (r"POST|DELETE", r"/userimage|/users/{}/images/{}(/{})?",
      "forward auth: a user's picture comes from the proxy (user_image_url_template)"),
 ]

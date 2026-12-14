@@ -7,8 +7,8 @@ leaves it out, if one does (roadmap.md, "Design Boundaries").
 
 - Jellyfin routes: 426
 - Served by Rustyfin: 280
-- Missing: 5
-- Outside a design boundary: 141
+- Missing: 0
+- Outside a design boundary: 146
 - Asked by a parity case: 122
 - Served but asked by no case: 150
 
@@ -133,7 +133,7 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 | `GET /Audio/{itemId}/master.m3u8` | served | - | Default |  |
 | `HEAD /Audio/{itemId}/master.m3u8` | served | - | Default |  |
 | `GET /Videos/{itemId}/hls1/{playlistId}/{segmentId}.{container}` | served | - | Default |  |
-| `GET /Videos/{itemId}/live.m3u8` | missing | - | Default |  |
+| `GET /Videos/{itemId}/live.m3u8` | boundary | - | Default | old-style HLS for Emby-era clients; clients use master.m3u8 (owner, 2026-12-13) |
 | `GET /Videos/{itemId}/main.m3u8` | served | - | Default |  |
 | `GET /Videos/{itemId}/master.m3u8` | served | - | Default |  |
 | `HEAD /Videos/{itemId}/master.m3u8` | served | - | Default |  |
@@ -167,11 +167,11 @@ A route marked obsolete is one Jellyfin keeps for old clients.
 
 | Route | Status | Cases | Auth | Note |
 | --- | --- | --- | --- | --- |
-| `GET /Audio/{itemId}/hls/{segmentId}/stream.aac` | missing | - | anonymous |  |
-| `GET /Audio/{itemId}/hls/{segmentId}/stream.mp3` | missing | - | anonymous |  |
+| `GET /Audio/{itemId}/hls/{segmentId}/stream.aac` | boundary | - | anonymous | old-style HLS for Emby-era clients; clients use master.m3u8 (owner, 2026-12-13) |
+| `GET /Audio/{itemId}/hls/{segmentId}/stream.mp3` | boundary | - | anonymous | old-style HLS for Emby-era clients; clients use master.m3u8 (owner, 2026-12-13) |
 | `DELETE /Videos/ActiveEncodings` | served | - | Default |  |
-| `GET /Videos/{itemId}/hls/{playlistId}/stream.m3u8` | missing | - | Default |  |
-| `GET /Videos/{itemId}/hls/{playlistId}/{segmentId}.{segmentContainer}` | missing | - | anonymous |  |
+| `GET /Videos/{itemId}/hls/{playlistId}/stream.m3u8` | boundary | - | Default | old-style HLS for Emby-era clients; clients use master.m3u8 (owner, 2026-12-13) |
+| `GET /Videos/{itemId}/hls/{playlistId}/{segmentId}.{segmentContainer}` | boundary | - | anonymous | old-style HLS for Emby-era clients; clients use master.m3u8 (owner, 2026-12-13) |
 
 ## Image
 

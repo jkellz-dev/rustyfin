@@ -1074,11 +1074,12 @@ tests check Rustyfin against what we believe Jellyfin does; this suite checks it
       controllers) and ask every route a client may read (2026-11-22, after Finamp's `/Items/{id}/File` was found
       missing): instant mixes, per-type Similar, name items, item fields, universal audio, bitrate test and the rest
       landed the same day
-- [ ] `rustyfin-oa9.1` The remaining routes, per the owner's 2026-11-22 decision: read-only server settings filled from
-      `rustyfin.toml` (writes refused), playlist sharing, `Sessions/{id}/Viewing`, `LiveStreams/Open`/`Close`
-      (nothing to open), the old `/PlayingItems` reports. Not served on purpose: the folder browser
-      (`/Environment/*`), the metadata editor routes, QuickConnect, remote control of other sessions, backups, client
-      logs (15g). SyncPlay stays 15b
+- [x] `rustyfin-oa9.1` The remaining routes, per the owner's 2026-11-22 decision: read-only server settings filled from
+      `rustyfin.toml` (writes refused), playlist sharing, `Sessions/{id}/Viewing`, `LiveStreams/Open`/`Close` (nothing
+      to open), the old `/PlayingItems` reports. Not served on purpose: the folder browser (`/Environment/*`), the
+      metadata editor routes, QuickConnect, remote control of other sessions, backups, client logs (15g). SyncPlay stays
+      15b. Done 2026-12-13: every Jellyfin route is served or a named boundary (`ROUTES.md`: 280 served, 0 missing); the
+      old-style HLS routes (`live.m3u8`, `hls/{playlist}/…`) are left out on purpose (owner, 2026-12-13)
 - [ ] `rustyfin-oa9.2` Cover the routes real clients call first (the 11a client-compatibility list), then the rest of
       the router. Plezy's are covered (`cases/plezy.hurl`, from its request log, 2026-11-16); the other clients need a
       request log each (`docs/client-requests.md`)
