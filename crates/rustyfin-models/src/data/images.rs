@@ -54,6 +54,21 @@ pub trait ImageStore {
         item_ids: &[uuid::Uuid],
     ) -> impl Future<Output = DataResult<Vec<Image>>> + Send;
 
+    /// Up to `limit` local image files never read for their blurhash and
+    /// size: (id, path).
+    fn without_details(
+        &self,
+        limit: i64,
+    ) -> impl Future<Output = DataResult<Vec<(uuid::Uuid, String)>>> + Send;
+
+    /// Record an image's blurhash and size; `None` marks a file that could
+    /// not be read (an empty blurhash, never listed).
+    fn set_details(
+        &self,
+        id: uuid::Uuid,
+        details: Option<(String, i32, i32)>,
+    ) -> impl Future<Output = DataResult<()>> + Send;
+
     /// Get a specific image for an entity by type and index.
     fn find_by_item_and_type(
         &self,

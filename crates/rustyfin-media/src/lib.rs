@@ -6,6 +6,7 @@
 
 pub mod attachments;
 pub mod audio_probe;
+pub mod blurhash;
 pub mod disk;
 pub mod image_processing;
 pub mod probe;

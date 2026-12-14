@@ -611,7 +611,7 @@ pub(crate) fn build_image_fields(item_images: &[Image]) -> ImageFields {
         match img.image_type.as_str() {
             "Backdrop" => {
                 backdrop_tags.push(tag.clone());
-                if let Some(ref bh) = img.blurhash {
+                if let Some(bh) = img.blurhash.as_ref().filter(|b| !b.is_empty()) {
                     blur_hashes
                         .entry("Backdrop".to_string())
                         .or_default()
@@ -621,7 +621,7 @@ pub(crate) fn build_image_fields(item_images: &[Image]) -> ImageFields {
             image_type => {
                 // Primary, Banner, Logo, Thumb, Art, Disc, etc. go into image_tags
                 image_tags.insert(image_type.to_string(), tag.clone());
-                if let Some(ref bh) = img.blurhash {
+                if let Some(bh) = img.blurhash.as_ref().filter(|b| !b.is_empty()) {
                     blur_hashes
                         .entry(image_type.to_string())
                         .or_default()
@@ -744,7 +744,7 @@ pub(crate) async fn attach_series_art<D: Data>(data: &D, dtos: &mut [BaseItemDto
             .insert("Primary".to_string(), tag.clone());
         let hashes = dto.image_blur_hashes.get_or_insert_with(HashMap::new);
         hashes.remove("Primary");
-        if let Some(bh) = &poster.blurhash {
+        if let Some(bh) = poster.blurhash.as_ref().filter(|b| !b.is_empty()) {
             hashes
                 .entry("Primary".to_string())
                 .or_default()

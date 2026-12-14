@@ -109,6 +109,14 @@ async fn main() -> anyhow::Result<()> {
         .with_timing_dir(tc.timing_cache_dir.map(std::path::PathBuf::from)),
     );
 
+    // Images stored before blurhashes were read get theirs, in the background.
+    {
+        let data = data.clone();
+        tokio::spawn(async move {
+            rustyfin_services::library::image_details::fill(&data).await;
+        });
+    }
+
     // Spawn background cleanup and throttle task for transcode jobs
     {
         let tm = transcode_manager.clone();

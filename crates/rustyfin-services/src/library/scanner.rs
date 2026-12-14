@@ -339,6 +339,8 @@ impl<D: Data> LibraryScanner<D> {
         {
             tracing::warn!("Could not give albums their tracks' genres: {e}");
         }
+        // Pictures this scan found get their blurhash and size.
+        crate::library::image_details::fill(&self.data).await;
         // A title this scan found may be one a linked server shares: merge
         // now, not at the link's next sync, so it is never listed twice.
         if library_type != "music"

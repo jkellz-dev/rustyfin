@@ -325,21 +325,14 @@ pub async fn get_item_images_list<D: Data>(
             .await
             .map(|m| m.len() as i64)
             .unwrap_or(0);
-        let tag = img
-            .blurhash
-            .as_deref()
-            .map(|bh| bh.chars().take(8).collect::<String>())
-            .unwrap_or_else(|| {
-                use std::hash::{Hash, Hasher};
-                let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                img.path.hash(&mut hasher);
-                format!("{:x}", hasher.finish())
-            });
+        // The same tag the item lists the image with: a blurhash filled in
+        // later must not change it.
+        let tag = super::items::image_tag(img);
         infos.push(ImageInfo {
             image_type: img.image_type.clone(),
             image_index: img.image_index,
             image_tag: tag,
-            blur_hash: img.blurhash.clone(),
+            blur_hash: img.blurhash.clone().filter(|b| !b.is_empty()),
             height: img.height,
             width: img.width,
             size,

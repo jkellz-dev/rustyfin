@@ -491,7 +491,7 @@ pub enum Placeholder {
 const AC_VALUES: u64 = 19 * 19 * 19;
 
 /// Append `value` as `digits` base-83 blurhash characters.
-fn base83(out: &mut String, value: u64, digits: u32) {
+pub(crate) fn base83(out: &mut String, value: u64, digits: u32) {
     const CHARS: &[u8] =
         b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~";
     for i in (0..digits).rev() {

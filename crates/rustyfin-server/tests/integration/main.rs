@@ -37,6 +37,7 @@ mod hls_api_key_tests;
 mod hls_ownership_tests;
 mod hls_path_safety_tests;
 mod hls_video_copy_tests;
+mod image_blurhash_tests;
 mod image_serving_tests;
 mod item_fields_tests;
 mod item_file_tests;

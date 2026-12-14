@@ -14,6 +14,18 @@ impl ImageStore for PgImages {
             .data()
     }
 
+    async fn without_details(&self, limit: i64) -> DataResult<Vec<(uuid::Uuid, String)>> {
+        repo::without_details(&self.pool, limit).await.data()
+    }
+
+    async fn set_details(
+        &self,
+        id: uuid::Uuid,
+        details: Option<(String, i32, i32)>,
+    ) -> DataResult<()> {
+        repo::set_details(&self.pool, id, details).await.data()
+    }
+
     async fn delete_by_item(&self, item_id: uuid::Uuid) -> DataResult<u64> {
         repo::delete_by_item(&self.pool, item_id).await.data()
     }

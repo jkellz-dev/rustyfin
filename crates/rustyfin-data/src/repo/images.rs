@@ -92,6 +92,43 @@ pub async fn insert_scanned(
     .map(Into::into)
 }
 
+/// Up to `limit` local image files never read for their blurhash and size.
+pub async fn without_details(
+    pool: &PgPool,
+    limit: i64,
+) -> Result<Vec<(Uuid, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, path FROM images WHERE blurhash IS NULL AND path NOT LIKE 'link://%' \
+         ORDER BY (image_type = 'Primary') DESC, id LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+}
+
+/// Record an image's blurhash and size; `None`: unreadable (empty blurhash).
+pub async fn set_details(
+    pool: &PgPool,
+    id: Uuid,
+    details: Option<(String, i32, i32)>,
+) -> Result<(), sqlx::Error> {
+    let (hash, w, h) = match details {
+        Some((hash, w, h)) => (hash, Some(w), Some(h)),
+        None => (String::new(), None, None),
+    };
+    sqlx::query(
+        "UPDATE images SET blurhash = $2, width = COALESCE($3, width), height = COALESCE($4, height) \
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(hash)
+    .bind(w)
+    .bind(h)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// Delete all images for an entity (media item, person, studio, artist).
 pub async fn delete_by_item(pool: &PgPool, item_id: Uuid) -> Result<u64, sqlx::Error> {
     let result = sqlx::query("DELETE FROM images WHERE entity_id = $1")
