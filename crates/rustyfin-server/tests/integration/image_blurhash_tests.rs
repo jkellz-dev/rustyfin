@@ -49,10 +49,12 @@ async fn a_cover_file_gets_a_blurhash_its_item_lists() {
         .unwrap_or_else(|| panic!("{item}"));
     assert_eq!(hash.len(), 28, "{item}");
     assert_eq!(item["PrimaryImageAspectRatio"], 1.0, "{item}");
-    assert!(
-        item["ImageBlurHashes"].get("Backdrop").is_none(),
-        "unreadable: no blurhash: {item}"
-    );
+    // Unreadable: a blurhash of its own all the same, never the cover's.
+    let other = item["ImageBlurHashes"]["Backdrop"]
+        .as_object()
+        .and_then(|m| m.values().next())
+        .unwrap_or_else(|| panic!("{item}"));
+    assert_ne!(other.as_str(), Some(hash), "{item}");
     std::fs::remove_dir_all(&dir).unwrap();
     app.cleanup().await;
 }
