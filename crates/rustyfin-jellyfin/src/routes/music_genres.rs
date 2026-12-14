@@ -21,6 +21,7 @@ pub struct MusicGenresQuery {
     pub search_term: Option<String>,
     pub start_index: Option<i64>,
     pub limit: Option<i64>,
+    pub fields: Option<String>,
 }
 
 /// Every music genre of a library as last built (before the caller's own
@@ -63,6 +64,7 @@ pub async fn get_music_genres<D: Data>(
     let limit = query.limit.unwrap_or(100).max(0) as usize;
     let mut dtos: Vec<BaseItemDto> = matching.into_iter().skip(start).take(limit).collect();
     super::name_items::finish_list(&state.data, auth.user_id, &mut dtos, false).await;
+    super::name_items::requested_fields(&mut dtos, query.fields.as_deref());
     let mut result = QueryResult::new(dtos, total);
     result.start_index = start as i32;
     Ok(Json(result))

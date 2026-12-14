@@ -43,6 +43,7 @@ pub async fn get_genres<D: Data>(
                 search_term: query.search_term,
                 start_index: query.start_index,
                 limit: query.limit,
+                fields: query.fields,
             }),
         )
         .await;
