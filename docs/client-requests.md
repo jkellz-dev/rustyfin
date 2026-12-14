@@ -13,6 +13,8 @@ covering every screen:
 # on the server: RUST_LOG=rustyfin=info,tower_http=info,rustyfin_server::request_log=debug
 docker compose logs --no-log-prefix rustyfin > live.log
 python3 -I tests/parity/tools/rank_requests.py live.log tests/parity/cases
+# one client only (each line ends with the client that asked, e.g. [Finamp]):
+python3 -I tests/parity/tools/rank_requests.py live.log tests/parity/cases Finamp
 ```
 
 The script groups requests by route shape (ids replaced), most frequent first,

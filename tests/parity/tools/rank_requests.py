@@ -1,6 +1,9 @@
 """Rank live client requests (request_log lines) and mark which the parity cases cover.
 
-usage: python3 -I rank_requests.py <live.log> <tests/parity/cases dir>
+usage: python3 -I rank_requests.py <live.log> <tests/parity/cases dir> [<client>]
+
+With <client> (e.g. Finamp), only that client's requests (the `[client]` at
+the end of each line, compared case-insensitively).
 """
 import re
 import sys
@@ -10,7 +13,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 ID = re.compile(r"/[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}(?=/|$)")
 NUM = re.compile(r"/\d+(?=/|$)")
-LINE = re.compile(r"request_log: (\w+) (\S+) -> (\d{3}) in ([\d.]+)(ms|µs|s)")
+LINE = re.compile(r"request_log: (\w+) (\S+) -> (\d{3}) in ([\d.]+)(ms|µs|s)(?: \[([^\]]*)\])?")
 
 
 def shape(method, url):
@@ -28,10 +31,13 @@ def ms(v, unit):
 
 def main():
     log, cases = Path(sys.argv[1]), Path(sys.argv[2])
+    only = sys.argv[3].lower() if len(sys.argv) > 3 else None
     hits, statuses, times, params = Counter(), defaultdict(Counter), defaultdict(list), defaultdict(Counter)
     for line in re.sub(r"\x1b\[[0-9;]*m", "", log.read_text(errors="replace")).splitlines():
         m = LINE.search(line)
         if not m:
+            continue
+        if only and (m[6] or "").lower() != only:
             continue
         route, keys = shape(m[1], m[2])
         hits[route] += 1
