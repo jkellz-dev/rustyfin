@@ -1666,7 +1666,10 @@ pub async fn set_genres(pool: &PgPool, id: Uuid, genres: &[String]) -> Result<()
 }
 
 /// Give each album of `library` its tracks' genres, as Jellyfin does (an
-/// album's tags are its tracks'). Returns how many albums changed.
+/// album's tags are its tracks'), and each album artist the genres of the
+/// tracks under them (Jellyfin lists an artist's `GenreItems`; Finamp shows
+/// them, and the parity cases with artwork asserted them, 2026-12-14).
+/// Returns how many albums and artists changed.
 pub async fn album_genres_from_tracks(pool: &PgPool, library: Uuid) -> Result<u64, sqlx::Error> {
     let done = sqlx::query(
         "UPDATE media_items a SET genres = g.genres \
@@ -1683,7 +1686,20 @@ pub async fn album_genres_from_tracks(pool: &PgPool, library: Uuid) -> Result<u6
     .bind(library)
     .execute(pool)
     .await?;
-    Ok(done.rows_affected())
+    let artists = sqlx::query(
+        "UPDATE media_items a SET genres = g.genres \
+         FROM (SELECT t.series_id AS artist, array_agg(DISTINCT x ORDER BY x) AS genres \
+               FROM media_items t \
+               CROSS JOIN LATERAL unnest(t.genres) AS x \
+               WHERE t.item_type = 'Audio' AND t.library_id = $1 AND t.series_id IS NOT NULL \
+               GROUP BY 1) g \
+         WHERE a.id = g.artist AND a.item_type = 'MusicArtist' \
+           AND a.genres IS DISTINCT FROM g.genres",
+    )
+    .bind(library)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() + artists.rows_affected())
 }
 
 /// When the first title with this name (a genre, studio, year or person) was

@@ -68,6 +68,11 @@ pub async fn get_similar<D: Data>(
     }
 
     // Badges: clients fall back to ChildCount (a show's seasons) without it.
+    // Tracks and albums name their artists, episodes and seasons their
+    // show's art, as in every other list (an album's Similar answered with
+    // none of it, the parity run with two albums, 2026-12-14).
+    super::items::attach_music_fields(&state.data, &items, &mut dtos).await;
+    super::items::attach_series_art(&state.data, &mut dtos).await;
     super::items::attach_user_data(&state.data, auth.user_id, &mut dtos).await;
     Ok(Json(QueryResult::new(dtos, total)))
 }
@@ -122,6 +127,8 @@ pub async fn get_recommendations<D: Data>(
         }
     }
 
+    super::items::attach_music_fields(&state.data, &all_similar, &mut dtos).await;
+    super::items::attach_series_art(&state.data, &mut dtos).await;
     // Badges: clients fall back to ChildCount (a show's seasons) without it.
     super::items::attach_user_data(&state.data, auth.user_id, &mut dtos).await;
     Ok(Json(dtos))

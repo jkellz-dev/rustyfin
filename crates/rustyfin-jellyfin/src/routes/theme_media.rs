@@ -89,6 +89,8 @@ pub async fn get_ancestors<D: Data>(
 
     super::items::name_series_for_seasons(&state.data, &mut dtos).await;
     super::items::attach_music_fields(&state.data, &ancestors, &mut dtos).await;
+    // A season above an episode names its show's art, as everywhere else.
+    super::items::attach_series_art(&state.data, &mut dtos).await;
     let totals = state
         .data
         .media_items()

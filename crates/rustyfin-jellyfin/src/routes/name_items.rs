@@ -27,6 +27,41 @@ pub(crate) async fn finish_list<D: Data>(
     }
 }
 
+/// The fields a list's `Fields=` asks for, on name items: Jellyfin sends
+/// each with the value it has (empty lists, the id as etag), and Finamp asks
+/// `/Genres` for them (2026-12-14 request log).
+pub(crate) fn requested_fields(dtos: &mut [BaseItemDto], fields: Option<&str>) {
+    let Some(fields) = fields else {
+        return;
+    };
+    let asked = |name: &str| {
+        fields
+            .split(',')
+            .any(|f| f.trim().eq_ignore_ascii_case(name))
+    };
+    for dto in dtos.iter_mut() {
+        if asked("Etag") {
+            dto.etag.get_or_insert_with(|| dto.id.simple().to_string());
+        }
+        if asked("SortName") {
+            dto.sort_name.get_or_insert_with(|| dto.name.to_lowercase());
+        }
+        if asked("DateCreated") {
+            dto.date_created.get_or_insert(DateTime::<Utc>::UNIX_EPOCH);
+        }
+        if asked("Genres") {
+            dto.genres.get_or_insert_with(Vec::new);
+            dto.genre_items.get_or_insert_with(Vec::new);
+        }
+        if asked("ProviderIds") {
+            dto.provider_ids.get_or_insert_with(HashMap::new);
+        }
+        if asked("Tags") {
+            dto.tags.get_or_insert_with(Vec::new);
+        }
+    }
+}
+
 /// A single name item, as `/Persons/{name}` and the like answer it.
 pub(crate) async fn finish_detail<D: Data>(
     data: &D,

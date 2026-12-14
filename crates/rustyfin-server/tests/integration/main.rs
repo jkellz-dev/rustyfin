@@ -79,6 +79,7 @@ mod name_items_tests;
 mod nfo_race_tests;
 mod not_found_body_tests;
 mod owner_browse_bugs_tests;
+mod parity_art_gaps_tests;
 mod parity_shape_tests;
 mod parity_shapes_tests;
 mod parity_tests;

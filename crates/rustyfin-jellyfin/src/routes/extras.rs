@@ -28,6 +28,52 @@ const SPECIAL_FEATURES: &[&str] = &[
     "Unknown",
 ];
 
+/// An extra without a backdrop of its own names its title's
+/// (`ParentBackdropItemId`/`ParentBackdropImageTags`, with their blurhashes),
+/// as Jellyfin does: Plezy shows a trailer or featurette over the film's art.
+async fn attach_owner_backdrops<D: Data>(
+    state: &AppState<D>,
+    owner: Uuid,
+    dtos: &mut [BaseItemDto],
+) {
+    let owner_images = state
+        .data
+        .images()
+        .list_by_items(&[owner])
+        .await
+        .or_log_default("images::list_by_items");
+    let backdrops: Vec<_> = owner_images
+        .iter()
+        .filter(|img| img.image_type == "Backdrop")
+        .collect();
+    if backdrops.is_empty() {
+        return;
+    }
+    for dto in dtos.iter_mut() {
+        if dto
+            .backdrop_image_tags
+            .as_ref()
+            .is_some_and(|t| !t.is_empty())
+        {
+            continue;
+        }
+        dto.parent_backdrop_item_id = Some(owner);
+        let tags: Vec<String> = backdrops
+            .iter()
+            .map(|img| super::items::image_tag(img))
+            .collect();
+        let hashes = dto
+            .image_blur_hashes
+            .get_or_insert_with(std::collections::HashMap::new)
+            .entry("Backdrop".to_string())
+            .or_default();
+        for (img, tag) in backdrops.iter().zip(&tags) {
+            hashes.insert(tag.clone(), super::items::image_blurhash(img, tag));
+        }
+        dto.parent_backdrop_image_tags = Some(tags);
+    }
+}
+
 async fn extras<D: Data>(
     state: &AppState<D>,
     auth: &AuthenticatedUser,
@@ -54,6 +100,7 @@ async fn extras<D: Data>(
                 apply_images_to_dto(dto, imgs);
             }
         }
+        attach_owner_backdrops(state, owner, &mut dtos).await;
         attach_user_data(&state.data, auth.user_id, &mut dtos).await;
         super::items::attach_media_sources_if_asked(
             &state.data,

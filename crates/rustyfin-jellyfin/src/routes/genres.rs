@@ -20,6 +20,7 @@ pub struct GenresQuery {
     pub start_index: Option<i64>,
     pub limit: Option<i64>,
     pub include_item_types: Option<String>,
+    pub fields: Option<String>,
 }
 
 /// `GET /Genres` — Browsable genre list with optional per-type counts.
@@ -133,6 +134,7 @@ pub async fn get_genres<D: Data>(
     }
 
     super::name_items::finish_list(&state.data, auth.user_id, &mut dtos, false).await;
+    super::name_items::requested_fields(&mut dtos, query.fields.as_deref());
     let mut result = QueryResult::new(dtos, total);
     result.start_index = start as i32;
     Ok(Json(result))
