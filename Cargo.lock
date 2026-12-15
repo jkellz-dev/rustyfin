@@ -3233,7 +3233,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rustyfin-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -3252,7 +3252,7 @@ dependencies = [
 
 [[package]]
 name = "rustyfin-bench"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3267,7 +3267,7 @@ dependencies = [
 
 [[package]]
 name = "rustyfin-common"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "governor",
@@ -3288,7 +3288,7 @@ dependencies = [
 
 [[package]]
 name = "rustyfin-data"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "meilisearch-sdk",
@@ -3304,7 +3304,7 @@ dependencies = [
 
 [[package]]
 name = "rustyfin-frontend"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "brotli",
@@ -3317,7 +3317,7 @@ dependencies = [
 
 [[package]]
 name = "rustyfin-jellyfin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3340,7 +3340,7 @@ dependencies = [
 
 [[package]]
 name = "rustyfin-media"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3363,7 +3363,7 @@ dependencies = [
 
 [[package]]
 name = "rustyfin-meta"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3384,7 +3384,7 @@ dependencies = [
 
 [[package]]
 name = "rustyfin-models"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "serde",
@@ -3394,7 +3394,7 @@ dependencies = [
 
 [[package]]
 name = "rustyfin-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3427,7 +3427,7 @@ dependencies = [
 
 [[package]]
 name = "rustyfin-services"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "async-trait",
