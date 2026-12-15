@@ -256,10 +256,11 @@ async fn main() -> anyhow::Result<()> {
         Command::Lyrics { path } => {
             let stats = lyrics::fill_missing(&path, &opts).await?;
             tracing::info!(
-                "Done: tracks={}, had={}, synced={}, plain={}, instrumental={}, missing={}, recently_checked={}, unreadable={}, errors={}",
+                "Done: tracks={}, had={}, synced={}, upgraded={}, plain={}, instrumental={}, missing={}, recently_checked={}, unreadable={}, errors={}",
                 stats.tracks,
                 stats.had,
                 stats.synced,
+                stats.upgraded,
                 stats.plain,
                 stats.instrumental,
                 stats.missing,
@@ -267,7 +268,7 @@ async fn main() -> anyhow::Result<()> {
                 stats.unreadable,
                 stats.errors
             );
-            if stats.synced + stats.plain > 0
+            if stats.synced + stats.upgraded + stats.plain > 0
                 && let (Some(server_url), Some(api_key)) = (
                     config.server.url.as_deref(),
                     config.server.api_key.as_deref(),

@@ -4,7 +4,11 @@
 //! or tags) are never touched, and no file is ever overwritten.
 //!
 //! A match is the same recording: LRCLIB's `/api/get` is asked by artist,
-//! title, album and duration. Albums where LRCLIB had nothing for some tracks
+//! title, album and duration. When that copy is untimed, `/api/search` is
+//! asked for a timed copy of the same title and artist within two seconds
+//! (LRCLIB often holds both, under another album spelling; owner,
+//! 2026-12-14: "Auditorium" got the untimed one). A track with only a `.txt`
+//! is asked for a timed copy too, written as a new `.lrc` (which wins). Albums where LRCLIB had nothing for some tracks
 //! (or only instrumentals) record `[lyrics] checked` in the album folder's
 //! `.rustyfin.toml`, and are not asked again for 30 days (`--force` asks anyway).
 
@@ -40,6 +44,33 @@ struct Record {
     instrumental: bool,
     plain_lyrics: Option<String>,
     synced_lyrics: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SearchRecord {
+    #[serde(default)]
+    track_name: String,
+    #[serde(default)]
+    artist_name: String,
+    #[serde(default)]
+    duration: f64,
+    synced_lyrics: Option<String>,
+}
+
+/// Seconds a timed copy found by search may differ from the track.
+const SEARCH_DURATION_SLACK: f64 = 2.0;
+
+/// A timed copy of the same recording from an `/api/search` response: the
+/// same title and artist (ignoring case), within two seconds.
+pub fn synced_from_search(body: &str, q: &TrackQuery) -> Option<String> {
+    let records: Vec<SearchRecord> = serde_json::from_str(body).ok()?;
+    let same = |a: &str, b: &str| a.trim().to_lowercase() == b.trim().to_lowercase();
+    records
+        .into_iter()
+        .filter(|r| same(&r.track_name, &q.title) && same(&r.artist_name, &q.artist))
+        .filter(|r| (r.duration - q.duration_secs as f64).abs() <= SEARCH_DURATION_SLACK)
+        .find_map(|r| r.synced_lyrics.filter(|t| !t.trim().is_empty()))
 }
 
 /// LRCLIB's answer from an `/api/get` response.
@@ -94,7 +125,33 @@ impl Lrclib {
             .await?;
         let status = resp.status().as_u16();
         let body = resp.text().await?;
-        answer_from(status, &body)
+        match answer_from(status, &body)? {
+            Answer::Plain(plain) => Ok(match self.search_synced(q).await {
+                Some(synced) => Answer::Synced(synced),
+                None => Answer::Plain(plain),
+            }),
+            other => Ok(other),
+        }
+    }
+
+    /// A timed copy of the recording by search, when `/api/get` had only an
+    /// untimed one. A failed search keeps the untimed answer.
+    async fn search_synced(&self, q: &TrackQuery) -> Option<String> {
+        self.limiter.wait().await;
+        let resp = self
+            .http
+            .get(format!("{}/api/search", self.base))
+            .query(&[
+                ("artist_name", q.artist.as_str()),
+                ("track_name", q.title.as_str()),
+            ])
+            .send()
+            .await
+            .ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        synced_from_search(&resp.text().await.ok()?, q)
     }
 }
 
@@ -103,6 +160,8 @@ pub struct LyricsStats {
     pub tracks: usize,
     pub had: usize,
     pub synced: usize,
+    /// Tracks that had only untimed lyrics and got a timed `.lrc` beside them.
+    pub upgraded: usize,
     pub plain: usize,
     pub instrumental: usize,
     pub missing: usize,
@@ -164,10 +223,14 @@ pub async fn fill_missing(root: &Path, opts: &ScanOpts<'_>) -> anyhow::Result<Ly
     for (dir, mut tracks) in albums {
         tracks.sort();
         stats.tracks += tracks.len();
-        let wanted: Vec<(PathBuf, TrackQuery)> = tracks
+        // (track, query, has only an untimed `.txt`: wants a timed copy only)
+        let wanted: Vec<(PathBuf, TrackQuery, bool)> = tracks
             .into_iter()
             .filter_map(|t| {
-                if sidecar_path(&t).is_some() {
+                if let Some(existing) = sidecar_path(&t) {
+                    if existing.extension().is_some_and(|e| e == "txt") {
+                        return music_tags::read_track_query(&t).map(|q| (t, q, true));
+                    }
                     stats.had += 1;
                     return None;
                 }
@@ -176,7 +239,7 @@ pub async fn fill_missing(root: &Path, opts: &ScanOpts<'_>) -> anyhow::Result<Ly
                         stats.had += 1;
                         None
                     }
-                    Some(q) => Some((t, q)),
+                    Some(q) => Some((t, q, false)),
                     None => {
                         stats.unreadable += 1;
                         None
@@ -195,8 +258,13 @@ pub async fn fill_missing(root: &Path, opts: &ScanOpts<'_>) -> anyhow::Result<Ly
         }
         let mut lacking = false;
         let mut failed = false;
-        for (track, q) in wanted {
+        for (track, q, untimed_only) in wanted {
             match client.get(&q).await {
+                // An untimed `.txt` is already there: only a timed copy helps.
+                Ok(answer) if untimed_only && !matches!(answer, Answer::Synced(_)) => {
+                    stats.had += 1;
+                    lacking = true;
+                }
                 Ok(answer) => match target(&track, &answer) {
                     Some((path, text)) => {
                         if opts.dry_run {
@@ -208,6 +276,7 @@ pub async fn fill_missing(root: &Path, opts: &ScanOpts<'_>) -> anyhow::Result<Ly
                             continue;
                         }
                         match answer {
+                            Answer::Synced(_) if untimed_only => stats.upgraded += 1,
                             Answer::Synced(_) => stats.synced += 1,
                             _ => stats.plain += 1,
                         }
@@ -272,6 +341,37 @@ mod tests {
         );
         assert!(target(Path::new("a.flac"), &Answer::Instrumental).is_none());
         assert!(answer_from(500, "").is_err());
+    }
+
+    fn query(title: &str, artist: &str, secs: u64) -> TrackQuery {
+        TrackQuery {
+            title: title.into(),
+            artist: artist.into(),
+            album: "The Ecstatic".into(),
+            duration_secs: secs,
+            has_lyrics: false,
+        }
+    }
+
+    #[test]
+    fn search_finds_a_timed_copy_of_the_same_recording() {
+        // LRCLIB's search for "Auditorium" (2026-12-14), shortened.
+        let body = r#"[
+            {"trackName":"Auditorium","artistName":"Yasiin Bey","duration":274.0,"syncedLyrics":null},
+            {"trackName":"Auditorium","artistName":"Yasiin Bey","duration":375.4,"syncedLyrics":"[00:01.00]too long"},
+            {"trackName":"Auditorium (Remix)","artistName":"Yasiin Bey","duration":274.0,"syncedLyrics":"[00:01.00]other"},
+            {"trackName":"auditorium","artistName":"YASIIN BEY","duration":275.2,"syncedLyrics":"[00:12.30]Yes"}
+        ]"#;
+        let q = query("Auditorium", "Yasiin Bey", 274);
+        assert_eq!(
+            synced_from_search(body, &q).as_deref(),
+            Some("[00:12.30]Yes")
+        );
+        assert_eq!(
+            synced_from_search(body, &query("Auditorium", "Mos Def", 274)),
+            None
+        );
+        assert_eq!(synced_from_search("not json", &q), None);
     }
 
     #[test]

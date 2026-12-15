@@ -105,11 +105,12 @@ async fn album(dir: &Path, opts: &WatchOpts<'_>, scan: &ScanOpts<'_>) {
         }
     };
     tracing::info!(
-        "Lyrics for {}: tracks={}, had={}, synced={}, plain={}, instrumental={}, missing={}, recently_checked={}, unreadable={}, errors={}",
+        "Lyrics for {}: tracks={}, had={}, synced={}, upgraded={}, plain={}, instrumental={}, missing={}, recently_checked={}, unreadable={}, errors={}",
         dir.display(),
         stats.tracks,
         stats.had,
         stats.synced,
+        stats.upgraded,
         stats.plain,
         stats.instrumental,
         stats.missing,
@@ -117,7 +118,7 @@ async fn album(dir: &Path, opts: &WatchOpts<'_>, scan: &ScanOpts<'_>) {
         stats.unreadable,
         stats.errors,
     );
-    if stats.synced + stats.plain > 0
+    if stats.synced + stats.upgraded + stats.plain > 0
         && !scan.dry_run
         && let Some((url, key)) = opts.notify
         && let Err(e) = crate::notify_server(url, key, &[dir]).await
