@@ -234,3 +234,49 @@ async fn a_search_hint_names_its_backdrop_as_jellyfin_does() {
     assert!((ratio - 600.0 / 900.0).abs() < 1e-9, "{body}");
     app.cleanup().await;
 }
+
+/// Finamp's Favorites download asks `/Artists?Filters=IsFavorite` and takes
+/// every track of each artist back. Answering with every artist downloaded
+/// the whole library (owner, 2026-12-14: 2,365 tracks for 14 albums).
+#[tokio::test]
+async fn artists_honour_the_favourite_filter() {
+    let app = common::TestApp::new().await;
+    let (uid, token) = app.create_user("listener", false).await;
+    let music = app.create_library("Music", "music").await;
+    let mut artists = Vec::new();
+    for name in ["Blakroc", "Madlib", "Sheherazaad"] {
+        let artist = app
+            .create_media_item(name, "MusicArtist", music, None)
+            .await;
+        app.create_media_item(&format!("{name} LP"), "MusicAlbum", music, Some(artist))
+            .await;
+        artists.push(artist);
+    }
+    let (status, _) = app
+        .post(
+            &format!(
+                "/Users/{}/FavoriteItems/{}",
+                uid.simple(),
+                artists[1].simple()
+            ),
+            &serde_json::json!({}),
+            &token,
+        )
+        .await;
+    assert!(status.is_success(), "{status}");
+    for path in [
+        "/Artists?Filters=IsFavorite",
+        "/Artists?IsFavorite=true",
+        "/Artists/AlbumArtists?Filters=IsFavorite,IsUnplayed",
+    ] {
+        let (status, body) = app.get(path, &token).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+        assert_eq!(body["TotalRecordCount"], 1, "{path}: {body}");
+        assert_eq!(body["Items"][0]["Name"], "Madlib", "{path}: {body}");
+    }
+    let (_, body) = app.get("/Artists?IsFavorite=false", &token).await;
+    assert_eq!(body["TotalRecordCount"], 2, "{body}");
+    let (_, body) = app.get("/Artists", &token).await;
+    assert_eq!(body["TotalRecordCount"], 3, "{body}");
+    app.cleanup().await;
+}

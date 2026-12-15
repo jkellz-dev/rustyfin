@@ -74,7 +74,7 @@ pub struct ItemsQuery {
 }
 
 /// What `Filters` asks for: (played, favourite, resumable).
-fn parse_filters(filters: &Option<String>) -> (Option<bool>, Option<bool>, bool) {
+pub(crate) fn parse_filters(filters: &Option<String>) -> (Option<bool>, Option<bool>, bool) {
     let mut played = None;
     let mut favorite = None;
     let mut resumable = false;

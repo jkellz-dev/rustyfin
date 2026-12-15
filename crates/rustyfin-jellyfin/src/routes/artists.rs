@@ -33,6 +33,9 @@ pub struct ArtistQuery {
     pub name_starts_with_or_greater: Option<String>,
     /// Genres by id, any of them (Finamp's genre pages).
     pub genre_ids: Option<String>,
+    /// `IsFavorite` among others; the rest of the list is ignored here.
+    pub filters: Option<String>,
+    pub is_favorite: Option<bool>,
 }
 
 /// `GET /Artists` — Browsable artist list.
@@ -103,6 +106,13 @@ async fn get_artists_inner<D: Data>(
         name_starts_with_or_greater: params.name_starts_with_or_greater.as_deref(),
         album_artists_only,
         ranked: ranked.as_deref(),
+        // Ignoring this answered Finamp's "my favourite artists" with every
+        // artist, and its Favorites download took every track in the
+        // library (owner, 2026-12-14: 2,365 tracks for 14 favourite albums).
+        favorite: params
+            .is_favorite
+            .or_else(|| super::items::parse_filters(&params.filters).1)
+            .map(|wanted| (auth.user_id, wanted)),
     };
     let (rows, total) = state
         .data

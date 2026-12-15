@@ -128,6 +128,10 @@ pub struct ArtistFilter<'a> {
     /// Meilisearch's best matches for `search`, best first: these instead of
     /// matching the name, in this order.
     pub ranked: Option<&'a [Uuid]>,
+    /// `Filters=IsFavorite` / `IsFavorite=`: only (or none of) this user's
+    /// favourite artists. Finamp's Favorites download lists artists this
+    /// way and downloads every track of each one it gets back.
+    pub favorite: Option<(Uuid, bool)>,
 }
 
 /// What the data layer keeps for `media_items`.

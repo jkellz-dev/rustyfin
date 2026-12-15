@@ -503,6 +503,7 @@ async fn the_artist_list_stays_fast_in_a_large_library() {
         album_artists_only: true,
         genres_any: None,
         ranked: None,
+        favorite: None,
     };
     let t = std::time::Instant::now();
     let (rows, _) = media_items::list_artists(&app.pool, &filter, 0, 100)

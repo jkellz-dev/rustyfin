@@ -2066,6 +2066,12 @@ fn push_name_filters(
 
 fn push_artist_where(qb: &mut sqlx::QueryBuilder<sqlx::Postgres>, f: &ArtistFilter<'_>) {
     qb.push(" WHERE mi.item_type = 'MusicArtist'");
+    if let Some((user, wanted)) = f.favorite {
+        qb.push(if wanted { " AND " } else { " AND NOT " });
+        qb.push("EXISTS (SELECT 1 FROM user_data ud WHERE ud.item_id = mi.id AND ud.is_favorite AND ud.user_id = ");
+        qb.push_bind(user);
+        qb.push(")");
+    }
     if f.album_artists_only {
         qb.push(
             " AND mi.id IN (SELECT DISTINCT parent_id FROM visible_media_items \
