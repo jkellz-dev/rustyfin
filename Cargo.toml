@@ -32,7 +32,7 @@ license = "GPL-3.0-or-later"
 [workspace.dependencies]
 # Prometheus metrics
 metrics = "0.24"
-metrics-exporter-prometheus = { version = "0.18", default-features = false }
+metrics-exporter-prometheus = { version = "0.19", default-features = false }
 # Internal crates
 rustyfin-jellyfin = { path = "crates/rustyfin-jellyfin" }
 rustyfin-api = { path = "crates/rustyfin-api" }
